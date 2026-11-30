@@ -1,0 +1,227 @@
+package io.github.yashringe.reachability.adapter.in.cli;
+
+import io.github.yashringe.reachability.application.model.TriageSettings;
+import io.github.yashringe.reachability.config.ScanOptions;
+import io.github.yashringe.reachability.domain.model.Severity;
+import io.github.yashringe.reachability.domain.service.FailurePolicy;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Parses the command line. Hand-written on purpose: a security tool should not need a
+ * dependency for ten options, and strict parsing (unknown options fail) avoids silently
+ * ignored typos such as {@code --fail-on=reachble}.
+ */
+public final class CliArguments {
+
+    public static final String USAGE = """
+            Usage: vuln-triage scan --sbom FILE --classes DIR [options]
+
+            Finds known vulnerabilities in the dependencies listed in a CycloneDX SBOM and checks
+            whether the application's code can reach the vulnerable methods.
+
+              --sbom FILE              CycloneDX JSON SBOM (cyclonedx-maven-plugin, outputFormat=json)
+              --classes DIR|JAR        compiled application classes, e.g. target/classes (repeatable)
+              --maven-repo DIR         local Maven repository with the dependency jars (default ~/.m2/repository)
+              --osv-url URL            OSV API (default https://api.osv.dev)
+              --osv-offline PATH       directory of OSV JSON files or Maven all.zip; no network access
+              --catalog FILE           additional reviewed vulnerable-method entries (repeatable)
+              --markdown FILE          write the Markdown report (default: print it)
+              --json FILE              write the JSON report
+              --sarif FILE             write SARIF 2.1.0 for code scanning
+              --sarif-manifest PATH    file the SARIF results point to (default pom.xml)
+              --fail-on LEVEL          never | reachable | unknown (default reachable)
+              --min-severity LEVEL     low | medium | high | critical: ignore less severe findings for --fail-on
+              --max-methods N          call graph exploration limit (default 500000)
+              --llm PROVIDER           none | anthropic | openai (default none). Keys come from
+                                       ANTHROPIC_API_KEY or OPENAI_API_KEY, never from the command line.
+              --llm-model NAME         model name
+              --llm-url URL            OpenAI-compatible base URL, e.g. http://localhost:11434/v1 for Ollama
+              --suggest-symbols        let the model pick vulnerable methods for advisories outside the catalog
+              --explain                let the model explain reachable findings
+              --max-model-calls N      upper bound per run (default 20)
+              -h, --help               show this help
+              --version                show the version
+
+            Exit codes: 0 passed, 1 failed the --fail-on policy, 2 invalid input, 3 lookup or analysis error.
+            """;
+
+    private static final Set<String> FLAGS = Set.of("--suggest-symbols", "--explain");
+    private static final Set<String> REPEATABLE = Set.of("--classes", "--catalog");
+    private static final Set<String> OPTIONS = Set.of("--sbom", "--classes", "--maven-repo", "--osv-url",
+            "--osv-offline", "--catalog", "--markdown", "--json", "--sarif", "--sarif-manifest", "--fail-on",
+            "--min-severity", "--max-methods", "--llm", "--llm-model", "--llm-url", "--max-model-calls");
+
+    /** What the user asked for. */
+    public sealed interface Command permits Help, Version, Scan {
+    }
+
+    public record Help() implements Command {
+    }
+
+    public record Version() implements Command {
+    }
+
+    public record Scan(ScanOptions options) implements Command {
+    }
+
+    public static final class UsageException extends Exception {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 1L;
+
+        public UsageException(String message) {
+            super(message);
+        }
+    }
+
+    private CliArguments() {
+    }
+
+    public static Command parse(String[] args, Path home) throws UsageException {
+        if (args.length == 0 || List.of("-h", "--help", "help").contains(args[0])) {
+            return new Help();
+        }
+        if (args[0].equals("--version")) {
+            return new Version();
+        }
+        if (!args[0].equals("scan")) {
+            throw new UsageException("Unknown command '" + args[0] + "'. Use: vuln-triage scan --help");
+        }
+        Map<String, List<String>> values = new LinkedHashMap<>();
+        for (int i = 1; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.equals("-h") || arg.equals("--help")) {
+                return new Help();
+            }
+            String name = arg;
+            String value = null;
+            int eq = arg.indexOf('=');
+            if (arg.startsWith("--") && eq > 0) {
+                name = arg.substring(0, eq);
+                value = arg.substring(eq + 1);
+            }
+            if (FLAGS.contains(name)) {
+                if (value != null) {
+                    throw new UsageException(name + " does not take a value");
+                }
+                values.computeIfAbsent(name, k -> new ArrayList<>()).add("true");
+                continue;
+            }
+            if (!OPTIONS.contains(name)) {
+                throw new UsageException("Unknown option '" + name + "'");
+            }
+            if (value == null) {
+                if (i + 1 >= args.length || args[i + 1].startsWith("--")) {
+                    throw new UsageException(name + " needs a value");
+                }
+                value = args[++i];
+            }
+            List<String> list = values.computeIfAbsent(name, k -> new ArrayList<>());
+            if (!list.isEmpty() && !REPEATABLE.contains(name)) {
+                throw new UsageException(name + " can only be given once");
+            }
+            list.add(value);
+        }
+        return new Scan(toOptions(values, home));
+    }
+
+    private static ScanOptions toOptions(Map<String, List<String>> v, Path home) throws UsageException {
+        String sbom = single(v, "--sbom", null);
+        if (sbom == null) {
+            throw new UsageException("--sbom is required");
+        }
+        List<Path> classes = v.getOrDefault("--classes", List.of()).stream().map(Path::of).toList();
+        if (classes.isEmpty()) {
+            throw new UsageException("--classes is required (for example target/classes)");
+        }
+        if (v.containsKey("--osv-offline") && v.containsKey("--osv-url")) {
+            throw new UsageException("Use either --osv-url or --osv-offline");
+        }
+        Map<String, Path> outputs = new LinkedHashMap<>();
+        for (String format : List.of("markdown", "json", "sarif")) {
+            String file = single(v, "--" + format, null);
+            if (file != null) {
+                outputs.put(format, Path.of(file));
+            }
+        }
+        if (outputs.values().stream().distinct().count() < outputs.size()) {
+            throw new UsageException("Each report needs its own file");
+        }
+        FailurePolicy policy;
+        try {
+            policy = new FailurePolicy(FailurePolicy.FailOn.parse(single(v, "--fail-on", "reachable")),
+                    severity(single(v, "--min-severity", "low")));
+        } catch (IllegalArgumentException e) {
+            throw new UsageException(e.getMessage());
+        }
+        ScanOptions.Llm llm = switch (single(v, "--llm", "none").toLowerCase(Locale.ROOT)) {
+            case "none" -> ScanOptions.Llm.NONE;
+            case "anthropic" -> ScanOptions.Llm.ANTHROPIC;
+            case "openai" -> ScanOptions.Llm.OPENAI;
+            default -> throw new UsageException("--llm must be none, anthropic or openai");
+        };
+        boolean suggest = v.containsKey("--suggest-symbols");
+        boolean explain = v.containsKey("--explain");
+        if ((suggest || explain) && llm == ScanOptions.Llm.NONE) {
+            throw new UsageException("--suggest-symbols and --explain need --llm anthropic or --llm openai");
+        }
+        if (llm != ScanOptions.Llm.NONE && !suggest && !explain) {
+            throw new UsageException("--llm is set but neither --suggest-symbols nor --explain is enabled");
+        }
+        String mavenRepo = single(v, "--maven-repo", null);
+        return new ScanOptions(
+                Path.of(sbom),
+                classes,
+                mavenRepo == null ? home.resolve(".m2").resolve("repository") : Path.of(mavenRepo),
+                single(v, "--osv-url", "https://api.osv.dev"),
+                v.containsKey("--osv-offline") ? Path.of(single(v, "--osv-offline", null)) : null,
+                v.getOrDefault("--catalog", List.of()).stream().map(Path::of).toList(),
+                outputs,
+                single(v, "--sarif-manifest", "pom.xml"),
+                policy,
+                integer(v, "--max-methods", TriageSettings.DEFAULT_MAX_METHODS, 1_000, 20_000_000),
+                llm,
+                single(v, "--llm-model", null),
+                single(v, "--llm-url", null),
+                suggest,
+                explain,
+                integer(v, "--max-model-calls", 20, 1, 500));
+    }
+
+    private static Severity severity(String text) {
+        Severity severity = Severity.parse(text);
+        if (severity == Severity.UNKNOWN) {
+            throw new IllegalArgumentException("--min-severity must be low, medium, high or critical");
+        }
+        return severity;
+    }
+
+    private static String single(Map<String, List<String>> values, String name, String fallback) {
+        List<String> list = values.get(name);
+        return list == null ? fallback : list.getFirst();
+    }
+
+    private static int integer(Map<String, List<String>> values, String name, int fallback, int min, int max)
+            throws UsageException {
+        String text = single(values, name, null);
+        if (text == null) {
+            return fallback;
+        }
+        try {
+            int value = Integer.parseInt(text.replace("_", ""));
+            if (value < min || value > max) {
+                throw new UsageException(name + " must be between " + min + " and " + max);
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new UsageException(name + " must be a number");
+        }
+    }
+}

@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build, unit and integration tests, coverage gate, architecture rules
+        run: mvn -B -ntp verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-and-coverage-reports
+          path: |
+            target/surefire-reports
+            target/site/jacoco
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vuln-triage-jar
+          path: target/vuln-triage.jar
+
+  demo:
+    name: Triage the vulnerable demo app
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - uses: actions/download-artifact@v4
+        with:
+          name: vuln-triage-jar
+          path: target
+      - name: Build the demo app and its SBOM (downloads the vulnerable jars into ~/.m2)
+        run: mvn -B -ntp -f examples/demo-app/pom.xml package
+      - name: Run the triage against OSV
+        run: |
+          java -jar target/vuln-triage.jar scan \
+            --sbom examples/demo-app/target/bom.json \
+            --classes examples/demo-app/target/classes \
+            --markdown report.md --json report.json --sarif report.sarif \
+            --sarif-manifest examples/demo-app/pom.xml \
+            --fail-on never
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Log4Shell must be reported as reachable, with a call path
+        run: |
+          jq -e '[.findings[] | select(.advisory.displayId == "CVE-2021-44228")
+                  | select(.verdict == "reachable" and (.callPath | length) > 1)] | length == 1' report.json
+      - name: Default policy fails the build for this app
+        run: |
+          set +e
+          java -jar target/vuln-triage.jar scan --sbom examples/demo-app/target/bom.json \
+            --classes examples/demo-app/target/classes > /dev/null
+          code=$?
+          test "$code" -eq 1 || { echo "expected exit code 1, got $code"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-reports
+          path: report.*
+      - name: Upload SARIF to code scanning
+        if: github.event_name == 'push'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: report.sarif
+          category: demo-app
+
+  self-scan:
+    name: Scan the tool's own dependencies
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build classes and SBOM of the tool itself
+        run: mvn -B -ntp -DskipTests package org.cyclonedx:cyclonedx-maven-plugin:makeBom
+      - name: Fail if any vulnerable dependency is reachable from the tool's code
+        run: java -jar target/vuln-triage.jar scan --sbom target/bom.json --classes target/classes --fail-on reachable

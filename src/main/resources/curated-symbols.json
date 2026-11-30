@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "ids": [
+        "CVE-2021-44228",
+        "GHSA-jfh8-c2jp-5v3q"
+      ],
+      "package": "org.apache.logging.log4j:log4j-core",
+      "symbols": [
+        {
+          "class": "org.apache.logging.log4j.core.lookup.JndiLookup",
+          "method": "lookup"
+        }
+      ],
+      "callGraphSound": true,
+      "note": "Log4Shell. Remote code execution needs the JNDI lookup to run, which happens when a logged message or pattern contains ${jndi:...}. Without a call path into logging that can reach JndiLookup, the JNDI part cannot be triggered from this application.",
+      "references": [
+        "https://logging.apache.org/security.html",
+        "https://github.com/advisories/GHSA-jfh8-c2jp-5v3q"
+      ]
+    },
+    {
+      "ids": [
+        "CVE-2021-45046",
+        "GHSA-7rjr-3q55-vv33"
+      ],
+      "package": "org.apache.logging.log4j:log4j-core",
+      "symbols": [
+        {
+          "class": "org.apache.logging.log4j.core.lookup.JndiLookup",
+          "method": "lookup"
+        }
+      ],
+      "callGraphSound": true,
+      "note": "Incomplete fix for Log4Shell in 2.15.0: with non-default pattern layouts that use Thread Context lookups, attacker-controlled context data can still reach the JNDI lookup. Like CVE-2021-44228 it needs a call path into logging that can reach JndiLookup.",
+      "references": [
+        "https://logging.apache.org/security.html",
+        "https://github.com/advisories/GHSA-7rjr-3q55-vv33"
+      ]
+    },
+    {
+      "ids": [
+        "CVE-2022-42889",
+        "GHSA-599f-7c49-w659"
+      ],
+      "package": "org.apache.commons:commons-text",
+      "symbols": [
+        {
+          "class": "org.apache.commons.text.lookup.ScriptStringLookup",
+          "method": "lookup"
+        },
+        {
+          "class": "org.apache.commons.text.lookup.DnsStringLookup",
+          "method": "lookup"
+        },
+        {
+          "class": "org.apache.commons.text.lookup.UrlStringLookup",
+          "method": "lookup"
+        }
+      ],
+      "callGraphSound": true,
+      "note": "Text4Shell. The script, dns and url lookups of the default interpolator run when untrusted text is passed to StringSubstitutor.createInterpolator().replace(...). Using other parts of commons-text is not affected.",
+      "references": [
+        "https://github.com/advisories/GHSA-599f-7c49-w659"
+      ]
+    },
+    {
+      "ids": [
+        "CVE-2022-1471",
+        "GHSA-mjmj-j48q-9wg2"
+      ],
+      "package": "org.yaml:snakeyaml",
+      "symbols": [
+        {
+          "class": "org.yaml.snakeyaml.constructor.Constructor$ConstructYamlObject",
+          "method": "construct"
+        }
+      ],
+      "callGraphSound": true,
+      "note": "The default Constructor creates objects of any class named in a YAML tag, which allows code execution when untrusted YAML is loaded. Loading with SafeConstructor is not affected, but the call graph cannot tell the two apart, so a path here means: check which constructor is used. Spring Boot reads its own configuration files with SnakeYAML; those are trusted input.",
+      "references": [
+        "https://github.com/advisories/GHSA-mjmj-j48q-9wg2"
+      ]
+    }
+  ]
+}

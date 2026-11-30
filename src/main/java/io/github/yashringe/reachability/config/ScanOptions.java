@@ -1,0 +1,40 @@
+package io.github.yashringe.reachability.config;
+
+import io.github.yashringe.reachability.domain.model.Severity;
+import io.github.yashringe.reachability.domain.service.FailurePolicy;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+/** Validated options of a scan, independent of how they were given (command line, tests). */
+public record ScanOptions(
+        Path sbom,
+        List<Path> classes,
+        Path mavenRepository,
+        String osvUrl,
+        Path osvOffline,
+        List<Path> catalogs,
+        Map<String, Path> outputs,
+        String sarifManifest,
+        FailurePolicy failurePolicy,
+        int maxMethods,
+        Llm llm,
+        String llmModel,
+        String llmUrl,
+        boolean suggestSymbols,
+        boolean explain,
+        int maxModelCalls) {
+
+    public enum Llm { NONE, ANTHROPIC, OPENAI }
+
+    public ScanOptions {
+        classes = List.copyOf(classes);
+        catalogs = List.copyOf(catalogs);
+        outputs = Map.copyOf(outputs);
+    }
+
+    public static FailurePolicy defaultPolicy() {
+        return new FailurePolicy(FailurePolicy.FailOn.REACHABLE, Severity.LOW);
+    }
+}

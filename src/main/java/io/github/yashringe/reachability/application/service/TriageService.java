@@ -1,0 +1,216 @@
+package io.github.yashringe.reachability.application.service;
+
+import io.github.yashringe.reachability.application.model.TriageReport;
+import io.github.yashringe.reachability.application.model.TriageRequest;
+import io.github.yashringe.reachability.application.model.TriageSettings;
+import io.github.yashringe.reachability.application.port.AdvisorySource;
+import io.github.yashringe.reachability.application.port.ArtifactResolver;
+import io.github.yashringe.reachability.application.port.CodeAnalyzer;
+import io.github.yashringe.reachability.application.port.CodeAnalyzer.AnalyzedCode;
+import io.github.yashringe.reachability.application.port.CodeAnalyzer.DeclaredCode;
+import io.github.yashringe.reachability.application.port.DependencyReader;
+import io.github.yashringe.reachability.application.port.DependencyReader.DependencySet;
+import io.github.yashringe.reachability.application.port.InputException;
+import io.github.yashringe.reachability.application.port.SymbolAdvisor;
+import io.github.yashringe.reachability.application.port.SymbolCatalog;
+import io.github.yashringe.reachability.domain.model.Advisory;
+import io.github.yashringe.reachability.domain.model.CatalogEntry;
+import io.github.yashringe.reachability.domain.model.Coordinates;
+import io.github.yashringe.reachability.domain.model.Dependency;
+import io.github.yashringe.reachability.domain.model.Finding;
+import io.github.yashringe.reachability.domain.model.MethodRef;
+import io.github.yashringe.reachability.domain.model.Verdict;
+import io.github.yashringe.reachability.domain.model.VulnerableSymbol;
+import io.github.yashringe.reachability.domain.service.Advisories;
+import io.github.yashringe.reachability.domain.service.CallGraph;
+import io.github.yashringe.reachability.domain.service.AffectedVersions;
+import io.github.yashringe.reachability.domain.service.FixPlanner;
+import io.github.yashringe.reachability.domain.service.Reachability;
+import io.github.yashringe.reachability.domain.service.TriagePolicy;
+import io.github.yashringe.reachability.domain.service.TriagePolicy.Decision;
+import io.github.yashringe.reachability.domain.service.TriagePolicy.Evidence;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Predicate;
+
+/**
+ * The use case: SBOM → advisories → call graph → one verdict per advisory and dependency.
+ * <p>
+ * Deterministic code decides every verdict. The optional symbol advisor (a language model) can
+ * only add candidate methods, which are checked against the jar, and write explanations.
+ */
+public final class TriageService {
+
+    private static final Comparator<Finding> ORDER = Comparator
+            .comparing(Finding::verdict)
+            .thenComparing((Finding f) -> f.advisory().severity(), Comparator.reverseOrder())
+            .thenComparing((Finding f) -> f.advisory().score() == null ? -1.0 : f.advisory().score(),
+                    Comparator.reverseOrder())
+            .thenComparing(f -> f.dependency().coordinates().display())
+            .thenComparing(f -> f.advisory().displayId());
+
+    private final DependencyReader dependencyReader;
+    private final AdvisorySource advisorySource;
+    private final ArtifactResolver artifactResolver;
+    private final CodeAnalyzer codeAnalyzer;
+    private final SymbolCatalog catalog;
+    private final SymbolAdvisor advisor;
+    private final TriageSettings settings;
+    private final Clock clock;
+
+    /**
+     * @param advisor may be null; then advisories outside the catalog stay UNKNOWN unless a path is found
+     */
+    public TriageService(DependencyReader dependencyReader, AdvisorySource advisorySource,
+                         ArtifactResolver artifactResolver, CodeAnalyzer codeAnalyzer, SymbolCatalog catalog,
+                         SymbolAdvisor advisor, TriageSettings settings, Clock clock) {
+        this.dependencyReader = Objects.requireNonNull(dependencyReader);
+        this.advisorySource = Objects.requireNonNull(advisorySource);
+        this.artifactResolver = Objects.requireNonNull(artifactResolver);
+        this.codeAnalyzer = Objects.requireNonNull(codeAnalyzer);
+        this.catalog = Objects.requireNonNull(catalog);
+        this.advisor = advisor;
+        this.settings = Objects.requireNonNull(settings);
+        this.clock = Objects.requireNonNull(clock);
+    }
+
+    public TriageReport triage(TriageRequest request) throws InputException, AdvisorySource.LookupException {
+        List<String> warnings = new ArrayList<>();
+        DependencySet dependencySet = dependencyReader.read(request.sbom());
+        warnings.addAll(dependencySet.warnings());
+        List<Dependency> dependencies = dependencySet.dependencies();
+
+        Map<Coordinates, List<Advisory>> found = advisorySource.advisoriesFor(
+                dependencies.stream().map(Dependency::coordinates).toList());
+        Map<Dependency, List<Advisory>> affected = new LinkedHashMap<>();
+        int advisoryCount = 0;
+        for (Dependency dependency : dependencies) {
+            List<Advisory> advisories = new ArrayList<>(found.getOrDefault(dependency.coordinates(), List.of()));
+            advisories.sort(Comparator.comparing((Advisory a) -> !a.id().startsWith("GHSA-")).thenComparing(Advisory::id));
+            List<Advisory> distinct = Advisories.distinct(advisories);
+            if (!distinct.isEmpty()) {
+                affected.put(dependency, distinct);
+                advisoryCount += distinct.size();
+            }
+        }
+
+        Map<Coordinates, Path> jars = new LinkedHashMap<>();
+        int missing = 0;
+        for (Dependency dependency : dependencies) {
+            Optional<Path> jar = artifactResolver.jarFor(dependency.coordinates());
+            if (jar.isPresent()) {
+                jars.put(dependency.coordinates(), jar.get());
+            } else {
+                missing++;
+                if (affected.containsKey(dependency)) {
+                    warnings.add("Jar not found for vulnerable dependency " + dependency.coordinates().display()
+                            + "; run `mvn dependency:go-offline` or pass --maven-repo.");
+                }
+            }
+        }
+        if (missing > 0) {
+            warnings.add(missing + " of " + dependencies.size() + " dependency jars not found; "
+                    + "calls through them are not followed.");
+        }
+
+        try (AnalyzedCode code = codeAnalyzer.analyze(request.applicationRoots(), jars)) {
+            return assessAll(dependencySet.name(), dependencies.size(), affected, advisoryCount, jars.size(), missing,
+                    code, request, warnings);
+        }
+    }
+
+    private TriageReport assessAll(String application, int dependencyCount, Map<Dependency, List<Advisory>> affected,
+                                   int advisoryCount, int jarsAnalysed, int jarsMissing, AnalyzedCode code,
+                                   TriageRequest request, List<String> warnings) throws InputException {
+        if (code.applicationClasses() == 0) {
+            throw new InputException("No application classes found in " + request.applicationRoots()
+                    + ". Build the project first (mvn package) and pass target/classes.");
+        }
+        // Nothing to look for: skip the exploration, which is the expensive part
+        CallGraph graph = affected.isEmpty() ? CallGraph.empty() : code.callGraph();
+        Reachability reachability = Reachability.explore(graph, settings.maxMethods());
+        boolean complete = reachability.complete() && code.complete();
+        warnings.addAll(code.warnings());
+        if (!reachability.complete()) {
+            warnings.add("Call graph exploration stopped after " + reachability.visitedMethods()
+                    + " methods (--max-methods). Findings without a path are UNKNOWN.");
+        }
+
+        ModelBudget budget = new ModelBudget(advisor == null ? 0 : settings.maxModelCalls());
+        List<Finding> findings = new ArrayList<>();
+        for (Map.Entry<Dependency, List<Advisory>> entry : affected.entrySet()) {
+            for (Advisory advisory : entry.getValue()) {
+                findings.add(assess(entry.getKey(), advisory, code, reachability, complete, budget, warnings));
+            }
+        }
+        findings = explain(findings, budget, warnings);
+        findings.sort(ORDER);
+
+        TriageReport.Statistics statistics = new TriageReport.Statistics(dependencyCount, affected.size(),
+                advisoryCount, jarsAnalysed, jarsMissing, code.applicationClasses(), reachability.visitedMethods(),
+                complete, budget.used());
+        return new TriageReport(application, clock.instant(), findings, FixPlanner.plan(findings),
+                statistics, warnings, advisor == null ? "none" : advisor.name());
+    }
+
+    private Finding assess(Dependency dependency, Advisory advisory, AnalyzedCode code, Reachability reachability,
+                           boolean complete, ModelBudget budget, List<String> warnings) {
+        Optional<DeclaredCode> declared = code.declaredIn(dependency.coordinates());
+        Optional<CatalogEntry> entry = catalog.find(advisory);
+        List<VulnerableSymbol> symbols = List.of();
+        boolean verified = false;
+        boolean sound = false;
+        if (entry.isPresent()) {
+            symbols = entry.get().symbols();
+            sound = entry.get().callGraphSound();
+            verified = declared.isPresent()
+                    && symbols.stream().allMatch(s -> declared.get().declares(s.className(), s.method()));
+        } else if (declared.isPresent() && settings.suggestSymbols() && advisor != null) {
+            symbols = SuggestedSymbols.ask(advisor, advisory, declared.get(), budget, warnings);
+            verified = !symbols.isEmpty();
+        }
+
+        Optional<List<MethodRef>> path = Optional.empty();
+        if (declared.isPresent() && !symbols.isEmpty()) {
+            List<VulnerableSymbol> targets = symbols;
+            Predicate<MethodRef> isTarget = m -> targets.stream().anyMatch(s -> s.matches(m));
+            path = reachability.shortestPathTo(isTarget);
+        }
+        Decision decision = TriagePolicy.decide(new Evidence(symbols, declared.isPresent(), verified,
+                path.isPresent(), complete, sound));
+        String fix = AffectedVersions.smallestFixAbove(advisory, dependency.coordinates().version()).orElse(null);
+        return new Finding(dependency, advisory, decision.verdict(), symbols,
+                decision.verdict() == Verdict.REACHABLE ? path.orElseThrow() : List.of(),
+                decision.reason(), entry.map(CatalogEntry::note).orElse(""), null, fix);
+    }
+
+    private List<Finding> explain(List<Finding> findings, ModelBudget budget, List<String> warnings) {
+        List<Finding> result = new ArrayList<>(findings.size());
+        for (Finding finding : findings) {
+            if (finding.verdict() == Verdict.REACHABLE && settings.explainReachable() && advisor != null
+                    && budget.tryAcquire()) {
+                try {
+                    String text = advisor.explain(new SymbolAdvisor.ExplanationRequest(
+                            finding.advisory().displayId(), finding.advisory().summary(),
+                            finding.dependency().coordinates().display(),
+                            finding.path().stream().map(MethodRef::display).toList()));
+                    String clean = Text.sanitize(text, 800);
+                    result.add(clean.isEmpty() ? finding : finding.withExplanation(clean));
+                    continue;
+                } catch (SymbolAdvisor.AdvisorException e) {
+                    warnings.add("No explanation for " + finding.advisory().displayId() + ": " + e.getMessage());
+                }
+            }
+            result.add(finding);
+        }
+        return result;
+    }
+}

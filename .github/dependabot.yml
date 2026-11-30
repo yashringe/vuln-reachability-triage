@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # The tool itself. examples/demo-app is vulnerable on purpose and is not listed here.
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

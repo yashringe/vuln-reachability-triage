@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "ids": [
+        "CVE-2020-36518",
+        "GHSA-57j2-w4cx-62h2"
+      ],
+      "package": "com.fasterxml.jackson.core:jackson-databind",
+      "symbols": [
+        {
+          "class": "com.fasterxml.jackson.databind.deser.std.UntypedObjectDeserializer$Vanilla",
+          "method": "deserialize"
+        }
+      ],
+      "callGraphSound": false,
+      "note": "Example of a team entry, check the advisory before relying on it. Deeply nested untyped JSON can cause a StackOverflowError. Marked unsound because Jackson is usually called by a framework (Spring MVC) rather than directly by application code."
+    }
+  ]
+}

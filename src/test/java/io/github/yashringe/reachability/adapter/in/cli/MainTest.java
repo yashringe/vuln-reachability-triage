@@ -1,0 +1,122 @@
+package io.github.yashringe.reachability.adapter.in.cli;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.yashringe.reachability.testing.SampleProject;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** End to end: real SBOM, real class files, real jar, OSV records on disk, all adapters. */
+class MainTest {
+
+    @TempDir
+    Path temp;
+
+    SampleProject project;
+    final ByteArrayOutputStream out = new ByteArrayOutputStream();
+    final ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+    @BeforeEach
+    void setUp() throws Exception {
+        project = SampleProject.create(temp);
+    }
+
+    int run(String... extra) throws Exception {
+        List<String> args = new ArrayList<>(List.of("scan", "--sbom", project.sbom().toString(),
+                "--classes", project.classes.toString(), "--maven-repo", project.repository.toString(),
+                "--osv-offline", project.osvRecords().toString(), "--catalog", project.catalog().toString()));
+        args.addAll(List.of(extra));
+        return Main.run(args.toArray(String[]::new), new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8), Map.of(),
+                Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC));
+    }
+
+    @Test
+    void triagesTheSampleProject() throws Exception {
+        Path json = temp.resolve("out/report.json");
+        Path sarif = temp.resolve("out/report.sarif");
+        Path markdown = temp.resolve("out/report.md");
+        int exit = run("--json", json.toString(), "--sarif", sarif.toString(), "--markdown", markdown.toString());
+
+        assertEquals(Main.POLICY_FAILED, exit, err.toString());
+        JsonNode report = new ObjectMapper().readTree(json.toFile());
+        Map<String, String> verdicts = new java.util.TreeMap<>();
+        for (JsonNode f : report.path("findings")) {
+            verdicts.put(f.path("advisory").path("displayId").asText(), f.path("verdict").asText());
+        }
+        assertEquals(Map.of(
+                "CVE-2099-0001", "reachable",       // catalog symbol, called through an interface
+                "CVE-2099-0002", "not_reachable",   // catalog symbol, never called
+                "CVE-2099-0003", "unknown",         // no catalog entry and no model
+                "CVE-2099-0004", "unknown"), verdicts); // jar not in the repository
+        JsonNode reachable = report.path("findings").path(0);
+        assertEquals(List.of("app.Main.main(String[])", "lib.Substitutor.replace(String)",
+                "lib.DangerousLookup.lookup(String)"), toList(reachable.path("callPath")));
+        assertEquals("1.3", report.path("fixPlan").path(0).path("targetVersion").asText());
+        assertTrue(report.path("fixPlan").path(0).path("instruction").asText().startsWith("Upgrade com.example:lib"));
+        assertEquals("error", new ObjectMapper().readTree(sarif.toFile()).path("runs").path(0).path("results")
+                .path(0).path("level").asText());
+        assertTrue(Files.readString(markdown).contains("## Reachable (1)"));
+        assertTrue(err.toString().contains("4 advisories in 2 of 2 dependencies: 1 reachable, 2 unknown, 1 not reachable"),
+                err.toString());
+        assertEquals("", out.toString(), "nothing on stdout when reports go to files");
+    }
+
+    @Test
+    void policyDecidesTheExitCode() throws Exception {
+        assertEquals(Main.OK, run("--fail-on", "never"));
+        assertTrue(out.toString().contains("# Vulnerability reachability"), "markdown goes to stdout by default");
+        assertEquals(Main.POLICY_FAILED, run("--min-severity", "critical"), "the reachable finding is critical (9.8)");
+        assertTrue(err.toString().contains("1 finding(s) match --fail-on reachable --min-severity critical"), err.toString());
+        assertEquals(Main.POLICY_FAILED, run("--fail-on", "unknown", "--min-severity", "medium"));
+        assertTrue(err.toString().contains("2 finding(s) match --fail-on unknown --min-severity medium"), err.toString());
+    }
+
+    @Test
+    void invalidInputAndLookupFailuresHaveTheirOwnExitCodes() throws Exception {
+        assertEquals(Main.INVALID_INPUT, Main.run(new String[] {"scan", "--sbom", "missing.json"},
+                new PrintStream(out), new PrintStream(err), Map.of(), Clock.systemUTC()));
+        assertEquals(Main.INVALID_INPUT, Main.run(new String[] {"scan", "--sbom", temp.resolve("none.json").toString(),
+                "--classes", project.classes.toString(), "--osv-offline", project.osvRecords().toString()},
+                new PrintStream(out), new PrintStream(err), Map.of(), Clock.systemUTC()));
+        Path brokenOsv = Files.createDirectories(temp.resolve("broken-osv"));
+        Files.writeString(brokenOsv.resolve("x.json"), "{");
+        assertEquals(Main.ERROR, Main.run(new String[] {"scan", "--sbom", project.sbom().toString(),
+                "--classes", project.classes.toString(), "--osv-offline", brokenOsv.toString()},
+                new PrintStream(out), new PrintStream(err), Map.of(), Clock.systemUTC()));
+        assertTrue(err.toString().contains("not the same as no vulnerabilities"));
+        assertEquals(Main.INVALID_INPUT, run("--llm", "anthropic", "--explain"), "missing API key");
+        assertTrue(err.toString().contains("ANTHROPIC_API_KEY is not set"));
+    }
+
+    @Test
+    void helpAndVersion() throws Exception {
+        assertEquals(Main.OK, Main.run(new String[] {"--help"}, new PrintStream(out), new PrintStream(err), Map.of(),
+                Clock.systemUTC()));
+        assertTrue(out.toString().contains("Exit codes"));
+        assertEquals(Main.INVALID_INPUT, Main.run(new String[] {"scan", "--nope"}, new PrintStream(out),
+                new PrintStream(err), Map.of(), Clock.systemUTC()));
+    }
+
+    static List<String> toList(JsonNode array) {
+        List<String> list = new ArrayList<>();
+        array.forEach(n -> list.add(n.asText()));
+        return list;
+    }
+}
