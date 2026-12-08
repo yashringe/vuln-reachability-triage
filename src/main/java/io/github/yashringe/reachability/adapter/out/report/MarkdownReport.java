@@ -45,6 +45,11 @@ public final class MarkdownReport implements ReportRenderer {
         if (report.findings().isEmpty()) {
             md.append("No known vulnerabilities in the dependencies.\n\n");
         }
+        long accepted = report.findings().stream().filter(Finding::accepted).count();
+        if (accepted > 0) {
+            md.append(accepted == 1 ? "1 finding is" : accepted + " findings are")
+                    .append(" accepted as a known risk until a date; accepted findings do not fail the build.\n\n");
+        }
         if (!report.fixPlan().isEmpty()) {
             md.append("## Fix plan\n\n| Priority | Dependency | Change | Advisories |\n|---|---|---|---|\n");
             for (FixRecommendation r : report.fixPlan()) {

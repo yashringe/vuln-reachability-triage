@@ -35,7 +35,7 @@ class ExecutableArchiveTest {
             assertTrue(archive.jarFor(new Coordinates("com.example", "other", "2.0")).isEmpty());
             Path sbom = archive.embeddedSbom().orElseThrow();
             assertTrue(Files.readString(sbom).contains("\"bomFormat\": \"CycloneDX\""));
-            assertEquals("1 nested jars of app.jar", archive.description());
+            assertEquals("1 nested jar of app.jar", archive.description());
             folder = nested.getParent().getParent();
         }
         assertFalse(Files.exists(folder), "temporary files are deleted on close");

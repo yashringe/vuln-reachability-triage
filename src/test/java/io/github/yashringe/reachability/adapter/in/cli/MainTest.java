@@ -89,6 +89,7 @@ class MainTest {
                 "--markdown", markdown.toString()));
         assertTrue(err.toString().contains("(1 accepted)"), err.toString());
         assertTrue(Files.readString(markdown).contains("**Accepted risk**, accepted until 2099-12-31 (EXC-7)"));
+        assertTrue(Files.readString(markdown).contains("1 finding is accepted as a known risk"));
         JsonNode result = new ObjectMapper().readTree(sarif.toFile()).path("runs").path(0).path("results").path(0);
         assertEquals("accepted", result.path("suppressions").path(0).path("status").asText());
     }

@@ -130,7 +130,7 @@ public final class ExecutableArchive implements ArtifactResolver, AutoCloseable 
 
     @Override
     public String description() {
-        return nestedJarCount + " nested jars of " + archive.getFileName();
+        return nestedJarCount + (nestedJarCount == 1 ? " nested jar of " : " nested jars of ") + archive.getFileName();
     }
 
     @Override

@@ -9,6 +9,8 @@ import io.github.yashringe.reachability.config.ScanOptions;
 import io.github.yashringe.reachability.domain.model.Finding;
 import io.github.yashringe.reachability.domain.model.Verdict;
 
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -31,7 +33,10 @@ public final class Main {
     }
 
     public static void main(String[] args) {
-        System.exit(run(args, System.out, System.err, System.getenv(), Clock.systemUTC()));
+        // Reports contain non-ASCII characters (arrows, names); without this a POSIX locale turns them into "?"
+        PrintStream out = new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
+        PrintStream err = new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8);
+        System.exit(run(args, out, err, System.getenv(), Clock.systemUTC()));
     }
 
     public static int run(String[] args, PrintStream out, PrintStream err, Map<String, String> env, Clock clock) {
