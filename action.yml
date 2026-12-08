@@ -1,0 +1,116 @@
+name: Vulnerability reachability triage
+description: >-
+  Finds known vulnerabilities in a Java application's dependencies and checks whether the
+  application's code can reach the vulnerable methods. Writes Markdown, SARIF and OpenVEX.
+author: yashringe
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  sbom:
+    description: CycloneDX JSON SBOM. Optional with a Spring Boot jar that contains one.
+    required: false
+    default: ""
+  classes:
+    description: Compiled application classes, e.g. target/classes. Use this or jar.
+    required: false
+    default: ""
+  jar:
+    description: The packaged application (Spring Boot jar or war, or a plain jar). Use this or classes.
+    required: false
+    default: ""
+  fail-on:
+    description: never, reachable or unknown
+    required: false
+    default: reachable
+  min-severity:
+    description: low, medium, high or critical
+    required: false
+    default: low
+  markdown:
+    description: Markdown report file; it is also added to the job summary
+    required: false
+    default: vuln-triage.md
+  sarif:
+    description: SARIF file for code scanning (empty to skip)
+    required: false
+    default: vuln-triage.sarif
+  openvex:
+    description: OpenVEX file (empty to skip)
+    required: false
+    default: ""
+  args:
+    description: >-
+      More command line options separated by spaces (no quoting, so no spaces in paths),
+      e.g. "--accepted accepted-risks.json --jars-dir target/dependency"
+    required: false
+    default: ""
+  version:
+    description: Release of the tool to download, e.g. v1.3.0. Default is the ref this action is used at.
+    required: false
+    default: ""
+  tool-jar:
+    description: Use this local vuln-triage.jar instead of downloading a release (for testing the action)
+    required: false
+    default: ""
+
+outputs:
+  exit-code:
+    description: 0 passed, 1 the policy failed, 2 invalid input, 3 lookup or analysis error
+    value: ${{ steps.scan.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 21
+
+    # Inputs are passed through environment variables, never pasted into the script
+    - name: Get vuln-triage.jar
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version != '' && inputs.version || github.action_ref }}
+        TOOL_JAR: ${{ inputs.tool-jar }}
+      run: |
+        set -euo pipefail
+        if [ -n "$TOOL_JAR" ]; then
+          cp "$TOOL_JAR" "$RUNNER_TEMP/vuln-triage.jar"
+        elif [ -n "$VERSION" ]; then
+          gh release download "$VERSION" --repo yashringe/vuln-reachability-triage \
+            --pattern 'vuln-triage.jar' --pattern 'vuln-triage.jar.sha256' --dir "$RUNNER_TEMP" --clobber
+          (cd "$RUNNER_TEMP" && sha256sum --check vuln-triage.jar.sha256)
+        else
+          echo "::error::Set 'version' (a release tag) or 'tool-jar'."; exit 2
+        fi
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        SBOM: ${{ inputs.sbom }}
+        CLASSES: ${{ inputs.classes }}
+        JAR: ${{ inputs.jar }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MIN_SEVERITY: ${{ inputs.min-severity }}
+        MARKDOWN: ${{ inputs.markdown }}
+        SARIF: ${{ inputs.sarif }}
+        OPENVEX: ${{ inputs.openvex }}
+        EXTRA_ARGS: ${{ inputs.args }}
+      run: |
+        set -uo pipefail
+        args=(scan --fail-on "$FAIL_ON" --min-severity "$MIN_SEVERITY" --markdown "$MARKDOWN")
+        [ -n "$SBOM" ] && args+=(--sbom "$SBOM")
+        [ -n "$CLASSES" ] && args+=(--classes "$CLASSES")
+        [ -n "$JAR" ] && args+=(--jar "$JAR")
+        [ -n "$SARIF" ] && args+=(--sarif "$SARIF")
+        [ -n "$OPENVEX" ] && args+=(--openvex "$OPENVEX")
+        read -r -a extra <<< "$EXTRA_ARGS"
+        java -jar "$RUNNER_TEMP/vuln-triage.jar" "${args[@]}" "${extra[@]}"
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ -f "$MARKDOWN" ]; then cat "$MARKDOWN" >> "$GITHUB_STEP_SUMMARY"; fi
+        exit "$code"

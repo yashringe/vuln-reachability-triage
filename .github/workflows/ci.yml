@@ -8,12 +8,20 @@ on:
 permissions:
   contents: read
 
+# A new push to the same branch or pull request cancels the run that is still going
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build and test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,11 +45,14 @@ jobs:
     name: Triage the vulnerable demo app
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -58,7 +69,7 @@ jobs:
           java -jar target/vuln-triage.jar scan \
             --sbom examples/demo-app/target/bom.json \
             --classes examples/demo-app/target/classes \
-            --markdown report.md --json report.json --sarif report.sarif \
+            --markdown report.md --json report.json --sarif report.sarif --openvex report.openvex.json \
             --sarif-manifest examples/demo-app/pom.xml \
             --fail-on never
           cat report.md >> "$GITHUB_STEP_SUMMARY"
@@ -66,6 +77,10 @@ jobs:
         run: |
           jq -e '[.findings[] | select(.advisory.displayId == "CVE-2021-44228")
                   | select(.verdict == "reachable" and (.callPath | length) > 1)] | length == 1' report.json
+      - name: The OpenVEX statement for Log4Shell must say affected
+        run: |
+          jq -e '[.statements[] | select(.vulnerability.name == "CVE-2021-44228") | .status] == ["affected"]' \
+            report.openvex.json
       - name: Default policy fails the build for this app
         run: |
           set +e
@@ -85,11 +100,14 @@ jobs:
           category: demo-app
 
   self-scan:
-    name: Scan the tool's own dependencies
+    name: Scan the tool's own dependencies with the GitHub Action
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -97,5 +115,12 @@ jobs:
           cache: maven
       - name: Build classes and SBOM of the tool itself
         run: mvn -B -ntp -DskipTests package org.cyclonedx:cyclonedx-maven-plugin:makeBom
+      # Runs action.yml from this checkout with the jar just built, so the action is tested too
       - name: Fail if any vulnerable dependency is reachable from the tool's code
-        run: java -jar target/vuln-triage.jar scan --sbom target/bom.json --classes target/classes --fail-on reachable
+        uses: ./
+        with:
+          tool-jar: target/vuln-triage.jar
+          sbom: target/bom.json
+          classes: target/classes
+          fail-on: reachable
+          sarif: self-scan.sarif
