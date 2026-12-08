@@ -38,6 +38,7 @@ public final class CliArguments {
               --osv-url URL            OSV API (default https://api.osv.dev)
               --osv-offline PATH       directory of OSV JSON files or Maven all.zip; no network access
               --catalog FILE           additional reviewed vulnerable-method entries (repeatable)
+              --accepted FILE          accepted risks with reason and end date; they do not fail the build
               --markdown FILE          write the Markdown report (default: print it)
               --json FILE              write the JSON report
               --sarif FILE             write SARIF 2.1.0 for code scanning
@@ -63,10 +64,12 @@ public final class CliArguments {
 
     private static final Set<String> FLAGS = Set.of("--suggest-symbols", "--explain");
     private static final Set<String> REPEATABLE = Set.of("--classes", "--catalog", "--jars-dir");
-    private static final Set<String> OPTIONS = Set.of("--sbom", "--classes", "--jar", "--maven-repo", "--gradle-cache",
-            "--jars-dir", "--osv-url",
-            "--osv-offline", "--catalog", "--markdown", "--json", "--sarif", "--sarif-manifest", "--openvex", "--vex-author", "--vex-product", "--fail-on",
-            "--min-severity", "--max-methods", "--llm", "--llm-model", "--llm-url", "--max-model-calls");
+    private static final Set<String> OPTIONS = Set.of(
+            "--sbom", "--classes", "--jar", "--maven-repo", "--gradle-cache", "--jars-dir",
+            "--osv-url", "--osv-offline", "--catalog", "--accepted",
+            "--markdown", "--json", "--sarif", "--sarif-manifest", "--openvex", "--vex-author", "--vex-product",
+            "--fail-on", "--min-severity", "--max-methods",
+            "--llm", "--llm-model", "--llm-url", "--max-model-calls");
 
     /** What the user asked for. */
     public sealed interface Command permits Help, Version, Scan {
@@ -202,6 +205,7 @@ public final class CliArguments {
                 single(v, "--osv-url", "https://api.osv.dev"),
                 v.containsKey("--osv-offline") ? Path.of(single(v, "--osv-offline", null)) : null,
                 v.getOrDefault("--catalog", List.of()).stream().map(Path::of).toList(),
+                v.containsKey("--accepted") ? Path.of(single(v, "--accepted", null)) : null,
                 outputs,
                 single(v, "--sarif-manifest", "pom.xml"),
                 single(v, "--vex-author", "vuln-reachability-triage"),

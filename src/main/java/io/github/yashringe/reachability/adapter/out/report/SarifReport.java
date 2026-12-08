@@ -75,6 +75,11 @@ public final class SarifReport implements ReportRenderer {
             location.putObject("region").put("startLine", manifestLines.lineOf(f.dependency()));
             result.putObject("partialFingerprints").put("dependencyAdvisory/v1",
                     sha256(f.dependency().coordinates().packageName() + "|" + a.id()));
+            if (f.accepted()) {
+                // SARIF's own way to say "known and accepted", so viewers can hide it
+                result.putArray("suppressions").addObject().put("kind", "external").put("status", "accepted")
+                        .put("justification", f.acceptance().describe());
+            }
             ObjectNode properties = result.putObject("properties");
             properties.put("verdict", f.verdict().name().toLowerCase(Locale.ROOT));
             properties.put("dependency", f.dependency().coordinates().display());

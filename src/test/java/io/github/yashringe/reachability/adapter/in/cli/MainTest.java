@@ -79,6 +79,21 @@ class MainTest {
     }
 
     @Test
+    void acceptedRisksKeepTheBuildGreenButStayVisible() throws Exception {
+        Path accepted = Files.writeString(temp.resolve("accepted.json"), """
+                {"version": 1, "accepted": [{"id": "CVE-2099-0001", "package": "com.example:lib",
+                  "expires": "2099-12-31", "reason": "Only called by the admin tool", "reference": "EXC-7"}]}""");
+        Path sarif = temp.resolve("accepted.sarif");
+        Path markdown = temp.resolve("accepted.md");
+        assertEquals(Main.OK, run("--accepted", accepted.toString(), "--sarif", sarif.toString(),
+                "--markdown", markdown.toString()));
+        assertTrue(err.toString().contains("(1 accepted)"), err.toString());
+        assertTrue(Files.readString(markdown).contains("**Accepted risk**, accepted until 2099-12-31 (EXC-7)"));
+        JsonNode result = new ObjectMapper().readTree(sarif.toFile()).path("runs").path(0).path("results").path(0);
+        assertEquals("accepted", result.path("suppressions").path(0).path("status").asText());
+    }
+
+    @Test
     void writesOpenVexStatements() throws Exception {
         Path vex = temp.resolve("out/triage.openvex.json");
         assertEquals(Main.POLICY_FAILED, run("--openvex", vex.toString(), "--vex-author", "shop-team"));

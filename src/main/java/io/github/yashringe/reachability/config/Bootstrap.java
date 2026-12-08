@@ -3,6 +3,7 @@ package io.github.yashringe.reachability.config;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import io.github.yashringe.reachability.adapter.out.accept.AcceptedRiskFile;
 import io.github.yashringe.reachability.adapter.out.bytecode.AsmCodeAnalyzer;
 import io.github.yashringe.reachability.adapter.out.catalog.JsonSymbolCatalog;
 import io.github.yashringe.reachability.adapter.out.http.JsonHttp;
@@ -30,6 +31,7 @@ import io.github.yashringe.reachability.application.port.InputException;
 import io.github.yashringe.reachability.application.port.ReportRenderer;
 import io.github.yashringe.reachability.application.port.SymbolAdvisor;
 import io.github.yashringe.reachability.application.service.TriageService;
+import io.github.yashringe.reachability.domain.model.AcceptedRisk;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -86,14 +88,16 @@ public final class Bootstrap {
 
     private static Wiring wire(ScanOptions options, Map<String, String> env, Clock clock, String toolVersion,
                                ObjectMapper mapper, ExecutableArchive archive) throws InputException {
+        List<AcceptedRisk> accepted = options.acceptedRisks() == null ? List.of()
+                : AcceptedRiskFile.load(mapper, options.acceptedRisks());
         TriageRequest request;
         if (archive == null) {
-            request = new TriageRequest(options.sbom(), options.classes());
+            request = new TriageRequest(options.sbom(), options.classes(), accepted);
         } else {
             Path sbom = options.sbom() != null ? options.sbom() : archive.embeddedSbom().orElseThrow(
                     () -> new InputException(options.jar().getFileName() + " contains no SBOM (Spring Boot 3.3+ adds "
                             + "META-INF/sbom/application.cdx.json with cyclonedx-maven-plugin); pass --sbom."));
-            request = new TriageRequest(sbom, List.of(options.jar()));
+            request = new TriageRequest(sbom, List.of(options.jar()), accepted);
         }
         AdvisorySource advisories = options.osvOffline() != null
                 ? new OsvOfflineSource(options.osvOffline(), mapper)

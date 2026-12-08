@@ -13,6 +13,7 @@ import io.github.yashringe.reachability.application.port.DependencyReader.Depend
 import io.github.yashringe.reachability.application.port.InputException;
 import io.github.yashringe.reachability.application.port.SymbolAdvisor;
 import io.github.yashringe.reachability.application.port.SymbolCatalog;
+import io.github.yashringe.reachability.domain.model.AcceptedRisk;
 import io.github.yashringe.reachability.domain.model.Advisory;
 import io.github.yashringe.reachability.domain.model.CatalogEntry;
 import io.github.yashringe.reachability.domain.model.Coordinates;
@@ -32,13 +33,17 @@ import io.github.yashringe.reachability.domain.service.TriagePolicy.Evidence;
 
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -163,6 +168,7 @@ public final class TriageService {
             }
         }
         findings = explain(findings, budget, warnings);
+        findings = applyAcceptedRisks(findings, request.acceptedRisks(), warnings);
         findings.sort(ORDER);
 
         TriageReport.Statistics statistics = new TriageReport.Statistics(dependencyCount, affected.size(),
@@ -212,6 +218,37 @@ public final class TriageService {
         return new Finding(dependency, advisory, decision.verdict(), symbols,
                 decision.verdict() == Verdict.REACHABLE ? path.orElseThrow() : List.of(),
                 decision.reason(), entry.map(CatalogEntry::note).orElse(""), null, fix);
+    }
+
+    /** Marks findings covered by an unexpired acceptance; expired and unused acceptances become warnings. */
+    private List<Finding> applyAcceptedRisks(List<Finding> findings, List<AcceptedRisk> risks, List<String> warnings) {
+        LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+        List<Finding> result = new ArrayList<>(findings.size());
+        Set<AcceptedRisk> used = new HashSet<>();
+        for (Finding finding : findings) {
+            Finding marked = finding;
+            for (AcceptedRisk risk : risks) {
+                if (!risk.covers(finding)) {
+                    continue;
+                }
+                used.add(risk);
+                if (risk.isExpired(today)) {
+                    warnings.add("The acceptance of " + finding.advisory().displayId() + " in "
+                            + finding.dependency().coordinates().display() + " expired on " + risk.expires()
+                            + "; the finding counts again.");
+                } else if (!marked.accepted()) {
+                    marked = finding.withAcceptance(risk);
+                }
+            }
+            result.add(marked);
+        }
+        for (AcceptedRisk risk : risks) {
+            if (!used.contains(risk)) {
+                warnings.add("Accepted risk " + risk.advisoryId() + (risk.packageName() == null ? "" : " for "
+                        + risk.packageName()) + " matches no finding any more; it can be removed.");
+            }
+        }
+        return result;
     }
 
     private List<Finding> explain(List<Finding> findings, ModelBudget budget, List<String> warnings) {

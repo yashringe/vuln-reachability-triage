@@ -122,6 +122,9 @@ public final class MarkdownReport implements ReportRenderer {
         if (!f.catalogNote().isBlank()) {
             md.append("\n").append(text(f.catalogNote())).append('\n');
         }
+        if (f.accepted()) {
+            md.append("\n**Accepted risk**, ").append(text(f.acceptance().describe())).append(" — does not fail the build.\n");
+        }
         if (f.explanation() != null) {
             md.append("\n_Model's explanation (check before acting):_ ").append(text(f.explanation())).append('\n');
         }

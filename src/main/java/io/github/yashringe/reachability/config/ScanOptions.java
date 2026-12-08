@@ -24,6 +24,7 @@ public record ScanOptions(
         String osvUrl,
         Path osvOffline,
         List<Path> catalogs,
+        Path acceptedRisks,
         Map<String, Path> outputs,
         String sarifManifest,
         String vexAuthor,

@@ -99,10 +99,11 @@ public final class Main {
             return ERROR;
         }
 
+        long accepted = report.findings().stream().filter(Finding::accepted).count();
         err.printf(Locale.ROOT, "vuln-triage: %d advisories in %d of %d dependencies: %d reachable, %d unknown, "
-                        + "%d not reachable.%n", report.findings().size(), report.statistics().vulnerableDependencies(),
+                        + "%d not reachable%s.%n", report.findings().size(), report.statistics().vulnerableDependencies(),
                 report.statistics().dependencies(), report.count(Verdict.REACHABLE), report.count(Verdict.UNKNOWN),
-                report.count(Verdict.NOT_REACHABLE));
+                report.count(Verdict.NOT_REACHABLE), accepted == 0 ? "" : " (" + accepted + " accepted)");
         List<Finding> failing = options.failurePolicy().failing(report.findings());
         if (!failing.isEmpty()) {
             err.printf(Locale.ROOT, "vuln-triage: failed: %d finding(s) match --fail-on %s --min-severity %s%n",

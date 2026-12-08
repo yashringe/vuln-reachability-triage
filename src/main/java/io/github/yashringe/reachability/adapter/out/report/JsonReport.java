@@ -86,6 +86,15 @@ public final class JsonReport implements ReportRenderer {
             for (MethodRef m : f.path()) {
                 path.add(m.display());
             }
+            if (f.accepted()) {
+                ObjectNode acceptance = node.putObject("acceptedRisk");
+                acceptance.put("reason", f.acceptance().reason()).put("expires", f.acceptance().expires().toString());
+                if (f.acceptance().reference() != null) {
+                    acceptance.put("reference", f.acceptance().reference());
+                }
+            } else {
+                node.putNull("acceptedRisk");
+            }
             if (f.fixVersion() == null) {
                 node.putNull("fixVersion");
             } else {

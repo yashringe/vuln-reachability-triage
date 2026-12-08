@@ -9,6 +9,7 @@ import io.github.yashringe.reachability.application.port.DependencyReader;
 import io.github.yashringe.reachability.application.port.InputException;
 import io.github.yashringe.reachability.application.port.SymbolAdvisor;
 import io.github.yashringe.reachability.application.port.SymbolCatalog;
+import io.github.yashringe.reachability.domain.model.AcceptedRisk;
 import io.github.yashringe.reachability.domain.model.Advisory;
 import io.github.yashringe.reachability.domain.model.CatalogEntry;
 import io.github.yashringe.reachability.domain.model.Coordinates;
@@ -125,6 +126,28 @@ class TriageServiceTest {
         assertEquals(List.of(new VulnerableSymbol("lib.Quiet", "hum", VulnerableSymbol.Source.CATALOG)), f.symbols());
         assertTrue(report.warnings().stream().anyMatch(w -> w.contains("lib.AddedLater.run") && w.contains("not in")),
                 report.warnings().toString());
+    }
+
+    @Test
+    void acceptedRisksMarkFindingsUntilTheyExpire() throws Exception {
+        advisories.put(LIB.coordinates(), List.of(
+                advisory("GHSA-r", "com.example:lib", Severity.HIGH, 8.0, "0", "1.2"),
+                advisory("GHSA-x", "com.example:lib", Severity.HIGH, 8.0, "0", "1.2")));
+        catalog.add(entry("GHSA-r", "lib.Danger", "run", true));
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 11, 14);
+        List<AcceptedRisk> risks = List.of(
+                new AcceptedRisk("GHSA-r", "com.example:lib", "behind the VPN", "EXC-1", today),
+                new AcceptedRisk("GHSA-x", null, "old", null, today.minusDays(1)),
+                new AcceptedRisk("CVE-2000-0001", null, "long gone", null, today.plusDays(30)));
+        TriageReport report = service(TriageSettings.defaults(), null)
+                .triage(new TriageRequest(Path.of("bom.json"), List.of(Path.of("classes")), risks));
+        Finding reachable = report.findings().stream().filter(f -> f.advisory().id().equals("GHSA-r")).findFirst().orElseThrow();
+        assertTrue(reachable.accepted(), "valid on its last day");
+        assertEquals("EXC-1", reachable.acceptance().reference());
+        assertFalse(report.findings().stream().filter(f -> f.advisory().id().equals("GHSA-x")).findFirst().orElseThrow()
+                .accepted(), "expired yesterday");
+        assertTrue(report.warnings().stream().anyMatch(w -> w.contains("expired on 2026-11-13")), report.warnings().toString());
+        assertTrue(report.warnings().stream().anyMatch(w -> w.contains("CVE-2000-0001") && w.contains("matches no finding")));
     }
 
     @Test

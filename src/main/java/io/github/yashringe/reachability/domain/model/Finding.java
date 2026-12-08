@@ -11,6 +11,7 @@ import java.util.Objects;
  * @param catalogNote reviewed note about the vulnerability, if the catalog has one
  * @param explanation optional explanation written by a language model, null otherwise
  * @param fixVersion  smallest version above the current one that fixes this advisory, if known
+ * @param acceptance  an accepted risk that applies today, or null
  */
 public record Finding(
         Dependency dependency,
@@ -21,7 +22,8 @@ public record Finding(
         String reason,
         String catalogNote,
         String explanation,
-        String fixVersion) {
+        String fixVersion,
+        AcceptedRisk acceptance) {
 
     public Finding {
         Objects.requireNonNull(dependency, "dependency");
@@ -39,8 +41,24 @@ public record Finding(
         }
     }
 
+    /** A finding nobody has accepted yet. */
+    public Finding(Dependency dependency, Advisory advisory, Verdict verdict, List<VulnerableSymbol> symbols,
+                   List<MethodRef> path, String reason, String catalogNote, String explanation, String fixVersion) {
+        this(dependency, advisory, verdict, symbols, path, reason, catalogNote, explanation, fixVersion, null);
+    }
+
     public Finding withExplanation(String text) {
-        return new Finding(dependency, advisory, verdict, symbols, path, reason, catalogNote, text, fixVersion);
+        return new Finding(dependency, advisory, verdict, symbols, path, reason, catalogNote, text, fixVersion,
+                acceptance);
+    }
+
+    public Finding withAcceptance(AcceptedRisk risk) {
+        return new Finding(dependency, advisory, verdict, symbols, path, reason, catalogNote, explanation, fixVersion,
+                risk);
+    }
+
+    public boolean accepted() {
+        return acceptance != null;
     }
 
     /** True if any of the symbols came from a model suggestion. */
