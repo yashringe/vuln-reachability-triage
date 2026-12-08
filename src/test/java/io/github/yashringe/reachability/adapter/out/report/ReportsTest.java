@@ -124,6 +124,36 @@ class ReportsTest {
     }
 
     @Test
+    void openVexMakesOnlyClaimsTheAnalysisSupports() throws Exception {
+        JsonNode vex = MAPPER.readTree(new OpenVexReport(MAPPER, "1.3.0", "team-shop", null).render(report()));
+        assertEquals("https://openvex.dev/ns/v0.2.0", vex.path("@context").asText());
+        assertTrue(vex.path("@id").asText().startsWith("urn:uuid:"));
+        assertEquals("team-shop", vex.path("author").asText());
+        assertEquals("2026-11-14T12:00:00Z", vex.path("timestamp").asText());
+        JsonNode affected = vex.path("statements").path(0);
+        assertEquals("CVE-2021-44228", affected.path("vulnerability").path("name").asText());
+        assertEquals("GHSA-jfh8-c2jp-5v3q", affected.path("vulnerability").path("aliases").path(0).asText());
+        assertEquals("pkg:maven/com.example/shop@1.0.0", affected.path("products").path(0).path("@id").asText());
+        assertEquals("pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+                affected.path("products").path(0).path("subcomponents").path(0).path("@id").asText());
+        assertEquals("affected", affected.path("status").asText());
+        assertTrue(affected.path("action_statement").asText().startsWith("Upgrade org.apache.logging.log4j:log4j-core"));
+        JsonNode notAffected = vex.path("statements").path(1);
+        assertEquals("not_affected", notAffected.path("status").asText());
+        assertEquals("vulnerable_code_not_in_execute_path", notAffected.path("justification").asText());
+        assertTrue(notAffected.path("impact_statement").asText().contains("No call path"));
+        assertEquals("pkg:custom/shop", MAPPER.readTree(new OpenVexReport(MAPPER, "1.3.0", "a", "pkg:custom/shop")
+                .render(report())).path("statements").path(0).path("products").path(0).path("@id").asText());
+    }
+
+    @Test
+    void purlsAreEncoded() {
+        assertEquals("pkg:maven/g/a@1.0%2Bbuild", OpenVexReport.purl(new io.github.yashringe.reachability.domain.model
+                .Coordinates("g", "a", "1.0+build")));
+        assertEquals("pkg:generic/my%20app", OpenVexReport.product("my app"));
+    }
+
+    @Test
     void sarifFollowsTheVerdicts() throws Exception {
         JsonNode sarif = MAPPER.readTree(new SarifReport(MAPPER, "1.0.0", "shop/pom.xml").render(report()));
         assertEquals("2.1.0", sarif.path("version").asText());

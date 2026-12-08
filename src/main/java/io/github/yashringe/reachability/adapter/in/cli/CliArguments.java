@@ -41,7 +41,10 @@ public final class CliArguments {
               --markdown FILE          write the Markdown report (default: print it)
               --json FILE              write the JSON report
               --sarif FILE             write SARIF 2.1.0 for code scanning
-              --sarif-manifest PATH    file the SARIF results point to (default pom.xml)
+              --sarif-manifest PATH    build file the SARIF results point to (default pom.xml)
+              --openvex FILE           write OpenVEX statements (not_affected only for "not reachable")
+              --vex-author NAME        author of the VEX statements (default vuln-reachability-triage)
+              --vex-product ID         product id in the VEX statements (default: purl of the SBOM's root)
               --fail-on LEVEL          never | reachable | unknown (default reachable)
               --min-severity LEVEL     low | medium | high | critical: ignore less severe findings for --fail-on
               --max-methods N          call graph exploration limit (default 500000)
@@ -62,7 +65,7 @@ public final class CliArguments {
     private static final Set<String> REPEATABLE = Set.of("--classes", "--catalog", "--jars-dir");
     private static final Set<String> OPTIONS = Set.of("--sbom", "--classes", "--jar", "--maven-repo", "--gradle-cache",
             "--jars-dir", "--osv-url",
-            "--osv-offline", "--catalog", "--markdown", "--json", "--sarif", "--sarif-manifest", "--fail-on",
+            "--osv-offline", "--catalog", "--markdown", "--json", "--sarif", "--sarif-manifest", "--openvex", "--vex-author", "--vex-product", "--fail-on",
             "--min-severity", "--max-methods", "--llm", "--llm-model", "--llm-url", "--max-model-calls");
 
     /** What the user asked for. */
@@ -156,7 +159,7 @@ public final class CliArguments {
             throw new UsageException("Use either --osv-url or --osv-offline");
         }
         Map<String, Path> outputs = new LinkedHashMap<>();
-        for (String format : List.of("markdown", "json", "sarif")) {
+        for (String format : List.of("markdown", "json", "sarif", "openvex")) {
             String file = single(v, "--" + format, null);
             if (file != null) {
                 outputs.put(format, Path.of(file));
@@ -201,6 +204,8 @@ public final class CliArguments {
                 v.getOrDefault("--catalog", List.of()).stream().map(Path::of).toList(),
                 outputs,
                 single(v, "--sarif-manifest", "pom.xml"),
+                single(v, "--vex-author", "vuln-reachability-triage"),
+                single(v, "--vex-product", null),
                 policy,
                 integer(v, "--max-methods", TriageSettings.DEFAULT_MAX_METHODS, 1_000, 20_000_000),
                 llm,

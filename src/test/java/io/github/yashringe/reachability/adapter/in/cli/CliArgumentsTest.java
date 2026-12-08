@@ -44,7 +44,8 @@ class CliArgumentsTest {
         ScanOptions o = scan("scan", "--sbom=bom.json", "--classes", "a", "--classes=b", "--maven-repo", "/repo",
                 "--gradle-cache", "/gradle", "--jars-dir", "target/dependency", "--jars-dir", "libs",
                 "--osv-offline", "osv.zip", "--catalog", "c1.json", "--catalog", "c2.json", "--markdown", "r.md",
-                "--json", "r.json", "--sarif", "r.sarif", "--sarif-manifest", "svc/pom.xml", "--fail-on", "unknown",
+                "--json", "r.json", "--sarif", "r.sarif", "--sarif-manifest", "svc/pom.xml", "--openvex", "r.vex.json",
+                "--vex-author", "team", "--vex-product", "pkg:maven/g/app@1", "--fail-on", "unknown",
                 "--min-severity", "high", "--max-methods", "2_000_000", "--llm", "openai", "--llm-url",
                 "http://localhost:11434/v1", "--llm-model", "qwen2.5:7b", "--suggest-symbols", "--explain",
                 "--max-model-calls", "5");
@@ -53,7 +54,9 @@ class CliArgumentsTest {
         assertEquals(Path.of("/gradle"), o.gradleCache());
         assertEquals(List.of(Path.of("target/dependency"), Path.of("libs")), o.jarDirectories());
         assertEquals(2, o.catalogs().size());
-        assertEquals(3, o.outputs().size());
+        assertEquals(4, o.outputs().size());
+        assertEquals("team", o.vexAuthor());
+        assertEquals("pkg:maven/g/app@1", o.vexProduct());
         assertEquals(FailurePolicy.FailOn.UNKNOWN, o.failurePolicy().failOn());
         assertEquals(Severity.HIGH, o.failurePolicy().minimumSeverity());
         assertEquals(2_000_000, o.maxMethods());

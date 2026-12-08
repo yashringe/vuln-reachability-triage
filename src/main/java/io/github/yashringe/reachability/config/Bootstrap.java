@@ -19,6 +19,7 @@ import io.github.yashringe.reachability.adapter.out.osv.OsvApiSource;
 import io.github.yashringe.reachability.adapter.out.osv.OsvOfflineSource;
 import io.github.yashringe.reachability.adapter.out.report.JsonReport;
 import io.github.yashringe.reachability.adapter.out.report.MarkdownReport;
+import io.github.yashringe.reachability.adapter.out.report.OpenVexReport;
 import io.github.yashringe.reachability.adapter.out.report.SarifReport;
 import io.github.yashringe.reachability.adapter.out.sbom.CycloneDxReader;
 import io.github.yashringe.reachability.application.model.TriageRequest;
@@ -116,7 +117,8 @@ public final class Bootstrap {
         Map<String, ReportRenderer> renderers = Map.of(
                 "markdown", new MarkdownReport(toolVersion),
                 "json", new JsonReport(mapper, toolVersion),
-                "sarif", new SarifReport(mapper, toolVersion, options.sarifManifest()));
+                "sarif", new SarifReport(mapper, toolVersion, options.sarifManifest()),
+                "openvex", new OpenVexReport(mapper, toolVersion, options.vexAuthor(), options.vexProduct()));
         return new Wiring(service, renderers, request, archive == null ? () -> { } : archive);
     }
 

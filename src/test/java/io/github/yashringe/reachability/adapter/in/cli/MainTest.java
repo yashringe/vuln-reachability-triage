@@ -79,6 +79,20 @@ class MainTest {
     }
 
     @Test
+    void writesOpenVexStatements() throws Exception {
+        Path vex = temp.resolve("out/triage.openvex.json");
+        assertEquals(Main.POLICY_FAILED, run("--openvex", vex.toString(), "--vex-author", "shop-team"));
+        JsonNode document = new ObjectMapper().readTree(vex.toFile());
+        Map<String, String> statuses = new java.util.TreeMap<>();
+        document.path("statements").forEach(s -> statuses.put(s.path("vulnerability").path("name").asText(),
+                s.path("status").asText()));
+        assertEquals(Map.of("CVE-2099-0001", "affected", "CVE-2099-0002", "not_affected",
+                "CVE-2099-0003", "under_investigation", "CVE-2099-0004", "under_investigation"), statuses);
+        assertEquals("pkg:maven/com.example/app@1.0.0",
+                document.path("statements").path(0).path("products").path(0).path("@id").asText());
+    }
+
+    @Test
     void policyDecidesTheExitCode() throws Exception {
         assertEquals(Main.OK, run("--fail-on", "never"));
         assertTrue(out.toString().contains("# Vulnerability reachability"), "markdown goes to stdout by default");

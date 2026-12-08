@@ -26,6 +26,8 @@ public record ScanOptions(
         List<Path> catalogs,
         Map<String, Path> outputs,
         String sarifManifest,
+        String vexAuthor,
+        String vexProduct,
         FailurePolicy failurePolicy,
         int maxMethods,
         Llm llm,
