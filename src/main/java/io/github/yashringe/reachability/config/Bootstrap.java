@@ -44,7 +44,6 @@ import java.util.Map;
 public final class Bootstrap {
 
     public static final String DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
-    public static final String DEFAULT_OPENAI_MODEL = "gpt-4.1-mini";
     public static final String DEFAULT_OPENAI_URL = "https://api.openai.com/v1";
 
     /** Everything a scan needs. Close it to delete temporary files (nested jars of a Spring Boot jar). */
@@ -153,7 +152,7 @@ public final class Bootstrap {
             case OPENAI -> new OpenAiCompatibleChatModel(http,
                     options.llmUrl() == null ? DEFAULT_OPENAI_URL : options.llmUrl(),
                     requireKeyForRemote(options.llmUrl(), env.get("OPENAI_API_KEY")),
-                    options.llmModel() == null ? DEFAULT_OPENAI_MODEL : options.llmModel());
+                    options.llmModel());
             case NONE -> throw new IllegalStateException("no model configured");
         };
     }

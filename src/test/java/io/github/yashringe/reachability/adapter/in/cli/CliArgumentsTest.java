@@ -100,6 +100,7 @@ class CliArgumentsTest {
         assertUsage("scan", "--sbom", "b", "--classes", "c", "--llm", "anthropic");
         assertUsage("scan", "--sbom", "b", "--classes", "c", "--llm", "gemini", "--explain");
         assertUsage("scan", "--sbom", "b", "--classes", "c", "--explain=yes");
+        assertUsage("scan", "--sbom", "b", "--classes", "c", "--llm", "openai", "--explain");
     }
 
     static void assertUsage(String... args) {

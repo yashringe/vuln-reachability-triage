@@ -51,7 +51,7 @@ public final class CliArguments {
               --max-methods N          call graph exploration limit (default 500000)
               --llm PROVIDER           none | anthropic | openai (default none). Keys come from
                                        ANTHROPIC_API_KEY or OPENAI_API_KEY, never from the command line.
-              --llm-model NAME         model name
+              --llm-model NAME         model name (required for openai; anthropic default claude-sonnet-5-5)
               --llm-url URL            OpenAI-compatible base URL, e.g. http://localhost:11434/v1 for Ollama
               --suggest-symbols        let the model pick vulnerable methods for advisories outside the catalog
               --explain                let the model explain reachable findings
@@ -191,6 +191,10 @@ public final class CliArguments {
         }
         if (llm != ScanOptions.Llm.NONE && !suggest && !explain) {
             throw new UsageException("--llm is set but neither --suggest-symbols nor --explain is enabled");
+        }
+        if (llm == ScanOptions.Llm.OPENAI && single(v, "--llm-model", null) == null) {
+            // OpenAI-compatible servers (OpenAI, Ollama, vLLM) have no model name that is right for all of them
+            throw new UsageException("--llm openai needs --llm-model, e.g. gpt-4.1-mini or qwen2.5:7b for Ollama");
         }
         String mavenRepo = single(v, "--maven-repo", null);
         String gradleCache = single(v, "--gradle-cache", null);
