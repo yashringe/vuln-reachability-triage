@@ -116,5 +116,6 @@ public final class JsonReport implements ReportRenderer {
     private static void dependency(ObjectNode node, Dependency d) {
         node.put("groupId", d.coordinates().groupId()).put("artifactId", d.coordinates().artifactId())
                 .put("version", d.coordinates().version()).put("direct", d.direct());
+        d.via().forEach(c -> node.withArray("via").add(c.display()));
     }
 }

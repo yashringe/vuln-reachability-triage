@@ -24,6 +24,13 @@ class ModelValidationTest {
     }
 
     @Test
+    void aDirectDependencyHasNoChain() {
+        Coordinates lib = new Coordinates("g", "lib", "1");
+        assertThrows(IllegalArgumentException.class, () -> new Dependency(lib, true, List.of(new Coordinates("g", "p", "1"))));
+        assertEquals(java.util.Optional.of(lib), new Dependency(lib, true).declaredAs());
+    }
+
+    @Test
     void symbolsMustBeValidJavaNames() {
         assertThrows(IllegalArgumentException.class, () -> new VulnerableSymbol("a b", "m", VulnerableSymbol.Source.CATALOG));
         assertThrows(IllegalArgumentException.class, () -> new VulnerableSymbol("a.B", "m()", VulnerableSymbol.Source.CATALOG));

@@ -90,6 +90,10 @@ public final class MarkdownReport implements ReportRenderer {
             md.append(" (CVSS ").append(String.format(Locale.ROOT, "%.1f", a.score())).append(')');
         }
         md.append(" · ").append(f.dependency().direct() ? "direct" : "transitive").append(" dependency");
+        if (!f.dependency().via().isEmpty()) {
+            md.append(" via ").append(String.join(" → ", f.dependency().via().stream()
+                    .map(c -> "`" + code(c.display()) + "`").toList()));
+        }
         if (f.fixVersion() != null) {
             md.append(" · fixed in ").append(text(f.fixVersion()));
         }

@@ -33,8 +33,34 @@ class CycloneDxReaderTest {
         assertEquals("com.example:app:1.0.0", set.name());
         assertEquals(List.of(
                 new Dependency(new Coordinates("com.example", "lib", "1.0"), true),
-                new Dependency(new Coordinates("com.example", "other", "2.0"), false)), set.dependencies());
+                new Dependency(new Coordinates("com.example", "other", "2.0"), false,
+                        List.of(new Coordinates("com.example", "lib", "1.0")))), set.dependencies());
         assertTrue(set.warnings().stream().anyMatch(w -> w.contains("1 non-Maven component in the SBOM skipped")), set.warnings().toString());
+    }
+
+    @Test
+    void recordsTheShortestChainThatPullsInEachDependency() throws Exception {
+        Path bom = Files.writeString(temp.resolve("graph.json"), """
+                {"bomFormat": "CycloneDX", "specVersion": "1.6",
+                 "metadata": {"component": {"bom-ref": "root", "purl": "pkg:maven/g/app@1"}},
+                 "components": [
+                   {"bom-ref": "starter", "purl": "pkg:maven/g/starter@1"},
+                   {"bom-ref": "core", "purl": "pkg:maven/g/core@1"},
+                   {"bom-ref": "yaml", "purl": "pkg:maven/org.yaml/snakeyaml@1.33"},
+                   {"bom-ref": "orphan", "purl": "pkg:maven/g/orphan@1"}],
+                 "dependencies": [
+                   {"ref": "root", "dependsOn": ["starter", "core"]},
+                   {"ref": "starter", "dependsOn": ["core", "yaml"]},
+                   {"ref": "core", "dependsOn": ["starter"]},
+                   {"ref": "yaml", "dependsOn": []}]}""");
+        List<Dependency> deps = READER.read(bom).dependencies();
+        Dependency yaml = deps.stream().filter(d -> d.coordinates().artifactId().equals("snakeyaml")).findFirst().orElseThrow();
+        assertEquals(List.of(new Coordinates("g", "starter", "1")), yaml.via());
+        assertEquals(Optional.of(new Coordinates("g", "starter", "1")), yaml.declaredAs());
+        assertTrue(deps.stream().filter(d -> d.coordinates().artifactId().equals("core")).findFirst().orElseThrow().direct(),
+                "a cycle does not make a direct dependency transitive");
+        Dependency orphan = deps.stream().filter(d -> d.coordinates().artifactId().equals("orphan")).findFirst().orElseThrow();
+        assertTrue(!orphan.direct() && orphan.via().isEmpty() && orphan.declaredAs().isEmpty());
     }
 
     @Test

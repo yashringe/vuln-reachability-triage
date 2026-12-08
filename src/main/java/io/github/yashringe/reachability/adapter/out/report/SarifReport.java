@@ -14,6 +14,7 @@ import io.github.yashringe.reachability.domain.model.Verdict;
 
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -30,12 +31,14 @@ public final class SarifReport implements ReportRenderer {
     private final ObjectMapper mapper;
     private final String toolVersion;
     private final String manifestPath;
+    private final ManifestLines manifestLines;
 
     /** @param manifestPath file the results point at, relative to the repository root, e.g. "pom.xml" */
     public SarifReport(ObjectMapper mapper, String toolVersion, String manifestPath) {
         this.mapper = mapper.copy().enable(SerializationFeature.INDENT_OUTPUT);
         this.toolVersion = toolVersion;
         this.manifestPath = manifestPath;
+        this.manifestLines = ManifestLines.read(Path.of(manifestPath));
     }
 
     @Override
@@ -69,7 +72,7 @@ public final class SarifReport implements ReportRenderer {
             result.putObject("message").put("text", message(f));
             ObjectNode location = result.putArray("locations").addObject().putObject("physicalLocation");
             location.putObject("artifactLocation").put("uri", manifestPath);
-            location.putObject("region").put("startLine", 1);
+            location.putObject("region").put("startLine", manifestLines.lineOf(f.dependency()));
             result.putObject("partialFingerprints").put("dependencyAdvisory/v1",
                     sha256(f.dependency().coordinates().packageName() + "|" + a.id()));
             ObjectNode properties = result.putObject("properties");

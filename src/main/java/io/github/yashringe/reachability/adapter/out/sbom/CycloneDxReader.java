@@ -11,7 +11,10 @@ import io.github.yashringe.reachability.domain.model.Dependency;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,19 +74,18 @@ public final class CycloneDxReader implements DependencyReader {
                     + " in the SBOM skipped.");
         }
 
-        Set<Coordinates> direct = new HashSet<>();
-        boolean graphFound = false;
+        Map<String, List<String>> graph = new HashMap<>();
         for (JsonNode node : bom.path("dependencies")) {
-            if (!rootRef.isEmpty() && rootRef.equals(node.path("ref").asText())) {
-                graphFound = true;
-                for (JsonNode child : node.path("dependsOn")) {
-                    Coordinates c = byRef.get(child.asText());
-                    if (c != null) {
-                        direct.add(c);
-                    }
-                }
-            }
+            List<String> children = new ArrayList<>();
+            node.path("dependsOn").forEach(child -> children.add(child.asText()));
+            graph.merge(node.path("ref").asText(), children, (a, b) -> {
+                List<String> merged = new ArrayList<>(a);
+                merged.addAll(b);
+                return merged;
+            });
         }
+        boolean graphFound = !rootRef.isEmpty() && graph.containsKey(rootRef);
+        Map<Coordinates, List<Coordinates>> paths = graphFound ? shortestPaths(rootRef, graph, byRef) : Map.of();
         if (!graphFound && !ordered.isEmpty()) {
             warnings.add("The SBOM has no dependency graph for the root component; all dependencies are "
                     + "treated as transitive in the fix advice.");
@@ -95,9 +97,45 @@ public final class CycloneDxReader implements DependencyReader {
             if (rootCoordinates.map(c::equals).orElse(false) || !seen.add(c)) {
                 continue;
             }
-            dependencies.add(new Dependency(c, direct.contains(c)));
+            List<Coordinates> path = paths.get(c);
+            boolean direct = path != null && path.size() == 1;
+            dependencies.add(new Dependency(c, direct, path == null || direct ? List.of() : path.subList(0, path.size() - 1)));
         }
         return new DependencySet(name, dependencies, warnings);
+    }
+
+    /**
+     * For each component the shortest chain from the root, breadth first: the direct dependency first,
+     * the component itself last. Cycles in the graph are harmless.
+     */
+    static Map<Coordinates, List<Coordinates>> shortestPaths(String rootRef, Map<String, List<String>> graph,
+                                                              Map<String, Coordinates> byRef) {
+        Map<String, String> parent = new HashMap<>();
+        Set<String> seen = new HashSet<>(List.of(rootRef));
+        Deque<String> queue = new ArrayDeque<>(List.of(rootRef));
+        Map<Coordinates, List<Coordinates>> paths = new LinkedHashMap<>();
+        while (!queue.isEmpty()) {
+            String ref = queue.poll();
+            for (String child : graph.getOrDefault(ref, List.of())) {
+                if (!seen.add(child)) {
+                    continue;
+                }
+                parent.put(child, ref);
+                queue.add(child);
+                Coordinates c = byRef.get(child);
+                if (c != null && !paths.containsKey(c)) {
+                    List<Coordinates> path = new ArrayList<>();
+                    for (String step = child; step != null && !step.equals(rootRef); step = parent.get(step)) {
+                        Coordinates sc = byRef.get(step);
+                        if (sc != null) {
+                            path.addFirst(sc);
+                        }
+                    }
+                    paths.put(c, List.copyOf(path));
+                }
+            }
+        }
+        return paths;
     }
 
     private static void collect(JsonNode components, int depth, Map<String, Coordinates> byRef,

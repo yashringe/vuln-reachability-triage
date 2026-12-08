@@ -26,7 +26,9 @@ class ReportsTest {
 
     static final ObjectMapper MAPPER = new ObjectMapper();
     static final Dependency LOG4J = dependency("org.apache.logging.log4j:log4j-core:2.14.1", true);
-    static final Dependency TEXT = dependency("org.apache.commons:commons-text:1.9", false);
+    static final Dependency TEXT = new Dependency(new io.github.yashringe.reachability.domain.model.Coordinates(
+            "org.apache.commons", "commons-text", "1.9"), false, List.of(
+            new io.github.yashringe.reachability.domain.model.Coordinates("com.example", "templating", "2.1")));
 
     static TriageReport report() {
         Advisory log4shell = new Advisory("GHSA-jfh8-c2jp-5v3q", List.of("CVE-2021-44228"),
@@ -80,6 +82,45 @@ class ReportsTest {
         assertTrue(json.path("findings").path(1).path("modelExplanation").isNull());
         assertEquals("2.15.0", json.path("fixPlan").path(0).path("targetVersion").asText());
         assertFalse(json.path("statistics").path("analysisComplete").isMissingNode());
+    }
+
+    @Test
+    void reportsShowWhichDependencyPullsInATransitiveOne() throws Exception {
+        String md = new MarkdownReport("1.0.0").render(report());
+        assertTrue(md.contains("transitive dependency via `com.example:templating:2.1`"), md);
+        JsonNode json = MAPPER.readTree(new JsonReport(MAPPER, "1.0.0").render(report()));
+        assertEquals("com.example:templating:2.1", json.path("findings").path(1).path("dependency").path("via").path(0).asText());
+    }
+
+    @Test
+    void sarifPointsAtTheLineThatDeclaresTheDependency(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)
+            throws Exception {
+        java.nio.file.Path pom = java.nio.file.Files.writeString(temp.resolve("pom.xml"), """
+                <project>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.example</groupId>
+                      <artifactId>templating</artifactId>
+                    </dependency>
+                    <dependency>
+                      <groupId>org.apache.logging.log4j</groupId>
+                      <artifactId>log4j-core</artifactId>
+                    </dependency>
+                  </dependencies>
+                </project>
+                """);
+        JsonNode results = MAPPER.readTree(new SarifReport(MAPPER, "1.0.0", pom.toString()).render(report()))
+                .path("runs").path(0).path("results");
+        assertEquals(9, region(results.path(0)), "log4j-core is declared on line 9");
+        assertEquals(5, region(results.path(1)), "commons-text comes in through templating, line 5");
+        java.nio.file.Path gradle = java.nio.file.Files.writeString(temp.resolve("build.gradle.kts"),
+                "dependencies {\n    implementation(\"org.apache.logging.log4j:log4j-core:2.14.1\")\n}\n");
+        assertEquals(2, region(MAPPER.readTree(new SarifReport(MAPPER, "1.0.0", gradle.toString()).render(report()))
+                .path("runs").path(0).path("results").path(0)));
+    }
+
+    static int region(JsonNode result) {
+        return result.path("locations").path(0).path("physicalLocation").path("region").path("startLine").asInt();
     }
 
     @Test
