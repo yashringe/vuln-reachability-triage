@@ -1,7 +1,6 @@
 package io.github.yashringe.reachability.adapter.in.cli;
 
 import io.github.yashringe.reachability.application.model.TriageReport;
-import io.github.yashringe.reachability.application.model.TriageRequest;
 import io.github.yashringe.reachability.application.port.AdvisorySource;
 import io.github.yashringe.reachability.application.port.InputException;
 import io.github.yashringe.reachability.application.port.ReportRenderer;
@@ -59,11 +58,22 @@ public final class Main {
 
     private static int scan(ScanOptions options, PrintStream out, PrintStream err, Map<String, String> env,
                             Clock clock) {
-        TriageReport report;
         Bootstrap.Wiring wiring;
         try {
             wiring = Bootstrap.create(options, env, clock, version());
-            report = wiring.service().triage(new TriageRequest(options.sbom(), options.classes()));
+        } catch (InputException | IllegalArgumentException e) {
+            err.println("error: " + e.getMessage());
+            return INVALID_INPUT;
+        }
+        try (wiring) {
+            return scan(options, wiring, out, err);
+        }
+    }
+
+    private static int scan(ScanOptions options, Bootstrap.Wiring wiring, PrintStream out, PrintStream err) {
+        TriageReport report;
+        try {
+            report = wiring.service().triage(wiring.request());
         } catch (InputException | IllegalArgumentException e) {
             err.println("error: " + e.getMessage());
             return INVALID_INPUT;

@@ -106,6 +106,26 @@ class MainTest {
     }
 
     @Test
+    void scansASpringBootJarWithItsOwnSbomAndNestedJars() throws Exception {
+        Path jar = project.springBootJar(temp.resolve("dist/app.jar"), true);
+        Path json = temp.resolve("boot.json");
+        int exit = Main.run(new String[] {"scan", "--jar", jar.toString(), "--maven-repo",
+                temp.resolve("no-repo").toString(), "--osv-offline", project.osvRecords().toString(), "--catalog",
+                project.catalog().toString(), "--json", json.toString()},
+                new PrintStream(out), new PrintStream(err), Map.of(), Clock.systemUTC());
+        assertEquals(Main.POLICY_FAILED, exit, err.toString());
+        JsonNode report = new ObjectMapper().readTree(json.toFile());
+        assertEquals("reachable", report.path("findings").path(0).path("verdict").asText());
+        assertEquals(6, report.path("statistics").path("applicationClasses").asInt());
+        assertEquals(1, report.path("statistics").path("jarsAnalysed").asInt(), "lib from BOOT-INF/lib");
+
+        Path noSbom = project.springBootJar(temp.resolve("dist/plain.jar"), false);
+        assertEquals(Main.INVALID_INPUT, Main.run(new String[] {"scan", "--jar", noSbom.toString(), "--osv-offline",
+                project.osvRecords().toString()}, new PrintStream(out), new PrintStream(err), Map.of(), Clock.systemUTC()));
+        assertTrue(err.toString().contains("contains no SBOM"), err.toString());
+    }
+
+    @Test
     void jarsCanComeFromAPlainFolder() throws Exception {
         Path jars = Files.createDirectories(temp.resolve("jars"));
         project.libraryJarWithPom(jars.resolve("renamed-library.jar"));

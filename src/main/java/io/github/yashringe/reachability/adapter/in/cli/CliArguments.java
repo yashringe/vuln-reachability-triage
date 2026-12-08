@@ -22,12 +22,16 @@ public final class CliArguments {
 
     public static final String USAGE = """
             Usage: vuln-triage scan --sbom FILE --classes DIR [options]
+                   vuln-triage scan --jar app.jar [options]
 
             Finds known vulnerabilities in the dependencies listed in a CycloneDX SBOM and checks
             whether the application's code can reach the vulnerable methods.
 
-              --sbom FILE              CycloneDX JSON SBOM (cyclonedx-maven-plugin, outputFormat=json)
+              --sbom FILE              CycloneDX JSON SBOM (cyclonedx-maven-plugin, outputFormat=json);
+                                       optional with --jar if the jar contains one (Spring Boot 3.3+)
               --classes DIR|JAR        compiled application classes, e.g. target/classes (repeatable)
+              --jar FILE               the packaged application instead of --classes: a Spring Boot jar or war
+                                       (classes, nested dependency jars and SBOM are read from it) or a plain jar
               --maven-repo DIR         local Maven repository with the dependency jars (default ~/.m2/repository)
               --gradle-cache DIR       Gradle's jar cache (default ~/.gradle/caches/modules-2/files-2.1)
               --jars-dir DIR           folder of jars, e.g. from mvn dependency:copy-dependencies (repeatable)
@@ -56,7 +60,7 @@ public final class CliArguments {
 
     private static final Set<String> FLAGS = Set.of("--suggest-symbols", "--explain");
     private static final Set<String> REPEATABLE = Set.of("--classes", "--catalog", "--jars-dir");
-    private static final Set<String> OPTIONS = Set.of("--sbom", "--classes", "--maven-repo", "--gradle-cache",
+    private static final Set<String> OPTIONS = Set.of("--sbom", "--classes", "--jar", "--maven-repo", "--gradle-cache",
             "--jars-dir", "--osv-url",
             "--osv-offline", "--catalog", "--markdown", "--json", "--sarif", "--sarif-manifest", "--fail-on",
             "--min-severity", "--max-methods", "--llm", "--llm-model", "--llm-url", "--max-model-calls");
@@ -137,12 +141,16 @@ public final class CliArguments {
 
     private static ScanOptions toOptions(Map<String, List<String>> v, Path home) throws UsageException {
         String sbom = single(v, "--sbom", null);
-        if (sbom == null) {
-            throw new UsageException("--sbom is required");
-        }
+        String jar = single(v, "--jar", null);
         List<Path> classes = v.getOrDefault("--classes", List.of()).stream().map(Path::of).toList();
-        if (classes.isEmpty()) {
-            throw new UsageException("--classes is required (for example target/classes)");
+        if (jar != null && !classes.isEmpty()) {
+            throw new UsageException("Use either --classes or --jar");
+        }
+        if (jar == null && classes.isEmpty()) {
+            throw new UsageException("--classes (for example target/classes) or --jar is required");
+        }
+        if (sbom == null && jar == null) {
+            throw new UsageException("--sbom is required (it can only be left out with --jar)");
         }
         if (v.containsKey("--osv-offline") && v.containsKey("--osv-url")) {
             throw new UsageException("Use either --osv-url or --osv-offline");
@@ -181,8 +189,9 @@ public final class CliArguments {
         String mavenRepo = single(v, "--maven-repo", null);
         String gradleCache = single(v, "--gradle-cache", null);
         return new ScanOptions(
-                Path.of(sbom),
+                sbom == null ? null : Path.of(sbom),
                 classes,
+                jar == null ? null : Path.of(jar),
                 mavenRepo == null ? home.resolve(".m2").resolve("repository") : Path.of(mavenRepo),
                 gradleCache == null ? home.resolve(".gradle").resolve("caches").resolve("modules-2").resolve("files-2.1")
                         : Path.of(gradleCache),

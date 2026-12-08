@@ -143,7 +143,7 @@ public final class TriageService {
                                    TriageRequest request, List<String> warnings) throws InputException {
         if (code.applicationClasses() == 0) {
             throw new InputException("No application classes found in " + request.applicationRoots()
-                    + ". Build the project first (mvn package) and pass target/classes.");
+                    + ". Build the project first and pass target/classes (--classes) or the packaged jar (--jar).");
         }
         // Nothing to look for: skip the exploration, which is the expensive part
         CallGraph graph = affected.isEmpty() ? CallGraph.empty() : code.callGraph();

@@ -11,6 +11,7 @@ import io.github.yashringe.reachability.adapter.out.llm.ChatModel;
 import io.github.yashringe.reachability.adapter.out.llm.LlmSymbolAdvisor;
 import io.github.yashringe.reachability.adapter.out.llm.OpenAiCompatibleChatModel;
 import io.github.yashringe.reachability.adapter.out.jars.CompositeResolver;
+import io.github.yashringe.reachability.adapter.out.jars.ExecutableArchive;
 import io.github.yashringe.reachability.adapter.out.jars.GradleCache;
 import io.github.yashringe.reachability.adapter.out.jars.JarDirectory;
 import io.github.yashringe.reachability.adapter.out.jars.LocalMavenRepository;
@@ -20,6 +21,7 @@ import io.github.yashringe.reachability.adapter.out.report.JsonReport;
 import io.github.yashringe.reachability.adapter.out.report.MarkdownReport;
 import io.github.yashringe.reachability.adapter.out.report.SarifReport;
 import io.github.yashringe.reachability.adapter.out.sbom.CycloneDxReader;
+import io.github.yashringe.reachability.application.model.TriageRequest;
 import io.github.yashringe.reachability.application.model.TriageSettings;
 import io.github.yashringe.reachability.application.port.AdvisorySource;
 import io.github.yashringe.reachability.application.port.ArtifactResolver;
@@ -28,6 +30,7 @@ import io.github.yashringe.reachability.application.port.ReportRenderer;
 import io.github.yashringe.reachability.application.port.SymbolAdvisor;
 import io.github.yashringe.reachability.application.service.TriageService;
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -41,7 +44,18 @@ public final class Bootstrap {
     public static final String DEFAULT_OPENAI_MODEL = "gpt-4.1-mini";
     public static final String DEFAULT_OPENAI_URL = "https://api.openai.com/v1";
 
-    public record Wiring(TriageService service, Map<String, ReportRenderer> renderers) {
+    /** Everything a scan needs. Close it to delete temporary files (nested jars of a Spring Boot jar). */
+    public record Wiring(TriageService service, Map<String, ReportRenderer> renderers, TriageRequest request,
+                         AutoCloseable resources) implements AutoCloseable {
+
+        @Override
+        public void close() {
+            try {
+                resources.close();
+            } catch (Exception e) {
+                // only temporary files; nothing else to do
+            }
+        }
     }
 
     private Bootstrap() {
@@ -58,6 +72,28 @@ public final class Bootstrap {
     public static Wiring create(ScanOptions options, Map<String, String> env, Clock clock, String toolVersion)
             throws InputException {
         ObjectMapper mapper = objectMapper();
+        ExecutableArchive archive = options.jar() == null ? null : ExecutableArchive.open(options.jar());
+        try {
+            return wire(options, env, clock, toolVersion, mapper, archive);
+        } catch (InputException | RuntimeException e) {
+            if (archive != null) {
+                archive.close();
+            }
+            throw e;
+        }
+    }
+
+    private static Wiring wire(ScanOptions options, Map<String, String> env, Clock clock, String toolVersion,
+                               ObjectMapper mapper, ExecutableArchive archive) throws InputException {
+        TriageRequest request;
+        if (archive == null) {
+            request = new TriageRequest(options.sbom(), options.classes());
+        } else {
+            Path sbom = options.sbom() != null ? options.sbom() : archive.embeddedSbom().orElseThrow(
+                    () -> new InputException(options.jar().getFileName() + " contains no SBOM (Spring Boot 3.3+ adds "
+                            + "META-INF/sbom/application.cdx.json with cyclonedx-maven-plugin); pass --sbom."));
+            request = new TriageRequest(sbom, List.of(options.jar()));
+        }
         AdvisorySource advisories = options.osvOffline() != null
                 ? new OsvOfflineSource(options.osvOffline(), mapper)
                 : new OsvApiSource(JsonHttp.create(mapper, Duration.ofSeconds(30), 20L * 1024 * 1024, userAgent(toolVersion)),
@@ -71,7 +107,7 @@ public final class Bootstrap {
         TriageService service = new TriageService(
                 new CycloneDxReader(mapper),
                 advisories,
-                artifactResolver(options),
+                artifactResolver(options, archive),
                 new AsmCodeAnalyzer(),
                 JsonSymbolCatalog.load(mapper, options.catalogs()),
                 advisor,
@@ -81,12 +117,15 @@ public final class Bootstrap {
                 "markdown", new MarkdownReport(toolVersion),
                 "json", new JsonReport(mapper, toolVersion),
                 "sarif", new SarifReport(mapper, toolVersion, options.sarifManifest()));
-        return new Wiring(service, renderers);
+        return new Wiring(service, renderers, request, archive == null ? () -> { } : archive);
     }
 
-    /** Explicit jar folders first, then the Maven repository, then Gradle's cache. */
-    static ArtifactResolver artifactResolver(ScanOptions options) {
+    /** The packaged application's own jars first, then jar folders, the Maven repository and Gradle's cache. */
+    static ArtifactResolver artifactResolver(ScanOptions options, ExecutableArchive archive) {
         List<ArtifactResolver> resolvers = new ArrayList<>();
+        if (archive != null) {
+            resolvers.add(archive);
+        }
         options.jarDirectories().forEach(dir -> resolvers.add(new JarDirectory(dir)));
         resolvers.add(new LocalMavenRepository(options.mavenRepository()));
         resolvers.add(new GradleCache(options.gradleCache()));

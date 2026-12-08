@@ -217,6 +217,47 @@ public final class SampleProject {
         return jar(withPom, jarFile);
     }
 
+    /**
+     * The application packaged like Spring Boot does: launcher classes at the root, application classes in
+     * BOOT-INF/classes, the library as a nested jar in BOOT-INF/lib and, if {@code withSbom}, the SBOM in
+     * META-INF/sbom/application.cdx.json named by the manifest.
+     */
+    public Path springBootJar(Path jarFile, boolean withSbom) throws IOException {
+        java.util.jar.Manifest manifest = new java.util.jar.Manifest();
+        java.util.jar.Attributes main = manifest.getMainAttributes();
+        main.put(java.util.jar.Attributes.Name.MANIFEST_VERSION, "1.0");
+        main.putValue("Main-Class", "org.springframework.boot.loader.launch.JarLauncher");
+        main.putValue("Start-Class", "app.Main");
+        if (withSbom) {
+            main.putValue("Sbom-Location", "META-INF/sbom/application.cdx.json");
+            main.putValue("Sbom-Format", "CycloneDX");
+        }
+        Files.createDirectories(jarFile.getParent());
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jarFile), manifest);
+             Stream<Path> files = Files.walk(classes)) {
+            // a launcher class at the root: not application code
+            out.putNextEntry(new JarEntry("org/springframework/boot/loader/launch/JarLauncher.class"));
+            out.write(Files.readAllBytes(classes.resolve("app/Helper.class")));
+            out.closeEntry();
+            for (Path file : (Iterable<Path>) files.sorted()::iterator) {
+                if (Files.isRegularFile(file)) {
+                    out.putNextEntry(new JarEntry("BOOT-INF/classes/" + classes.relativize(file).toString().replace('\\', '/')));
+                    out.write(Files.readAllBytes(file));
+                    out.closeEntry();
+                }
+            }
+            out.putNextEntry(new JarEntry("BOOT-INF/lib/lib-1.0.jar"));
+            out.write(Files.readAllBytes(libraryJar));
+            out.closeEntry();
+            if (withSbom) {
+                out.putNextEntry(new JarEntry("META-INF/sbom/application.cdx.json"));
+                out.write(Files.readAllBytes(sbom()));
+                out.closeEntry();
+            }
+        }
+        return jarFile;
+    }
+
     public static Path jar(Path classesDir, Path jarFile) throws IOException {
         Files.createDirectories(jarFile.getParent());
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jarFile));

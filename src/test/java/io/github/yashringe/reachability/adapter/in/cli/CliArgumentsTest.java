@@ -62,6 +62,17 @@ class CliArgumentsTest {
     }
 
     @Test
+    void aPackagedJarReplacesClassesAndMayBringItsOwnSbom() throws Exception {
+        ScanOptions o = scan("scan", "--jar", "target/app.jar");
+        assertEquals(Path.of("target/app.jar"), o.jar());
+        assertNull(o.sbom());
+        assertTrue(o.classes().isEmpty());
+        assertEquals(Path.of("bom.json"), scan("scan", "--jar", "app.jar", "--sbom", "bom.json").sbom());
+        assertUsage("scan", "--jar", "app.jar", "--classes", "target/classes");
+        assertUsage("scan", "--jar", "a.jar", "--jar", "b.jar");
+    }
+
+    @Test
     void helpAndVersion() throws Exception {
         assertInstanceOf(CliArguments.Help.class, CliArguments.parse(new String[0], HOME));
         assertInstanceOf(CliArguments.Help.class, CliArguments.parse(new String[] {"scan", "--help"}, HOME));

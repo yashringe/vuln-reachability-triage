@@ -59,10 +59,6 @@ public final class AsmCodeAnalyzer implements CodeAnalyzer {
             if (!Files.exists(root)) {
                 throw new InputException("Application classes not found: " + root);
             }
-            if (ClassFiles.looksLikeSpringBootJar(root)) {
-                throw new InputException(root.getFileName() + " is a Spring Boot executable jar; "
-                        + "pass target/classes instead.");
-            }
             List<ClassFiles.Location> locations;
             try {
                 locations = ClassFiles.list(root, maxClasses);

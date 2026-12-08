@@ -113,16 +113,19 @@ class AsmCodeAnalyzerTest {
     }
 
     @Test
-    void rejectsMissingOrUnsupportedApplicationInput() throws Exception {
+    void rejectsMissingApplicationInput() {
         assertThrows(InputException.class,
                 () -> new AsmCodeAnalyzer().analyze(List.of(temp.resolve("missing")), Map.of()));
-        Path boot = temp.resolve("app.jar");
-        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(boot))) {
-            out.putNextEntry(new JarEntry("BOOT-INF/classes/"));
-            out.closeEntry();
+    }
+
+    @Test
+    void readsOnlyBootInfClassesOfASpringBootJar() throws Exception {
+        Path boot = project.springBootJar(temp.resolve("boot/app.jar"), false);
+        try (AnalyzedCode code = new AsmCodeAnalyzer().analyze(List.of(boot), Map.of(LIB, project.libraryJar))) {
+            assertEquals(6, code.applicationClasses(), "the launcher at the root is not application code");
+            Reachability r = Reachability.explore(code.callGraph(), 10_000);
+            assertEquals(3, path(r, "lib/DangerousLookup", "lookup").orElseThrow().size());
         }
-        InputException e = assertThrows(InputException.class, () -> new AsmCodeAnalyzer().analyze(List.of(boot), Map.of()));
-        assertTrue(e.getMessage().contains("Spring Boot"));
     }
 
     @Test
