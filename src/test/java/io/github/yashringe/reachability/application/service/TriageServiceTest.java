@@ -114,6 +114,41 @@ class TriageServiceTest {
     }
 
     @Test
+    void onlyTheVulnerableMethodsPresentInThisVersionAreSearched() throws Exception {
+        advisories.put(LIB.coordinates(), List.of(advisory("GHSA-n", "com.example:lib", Severity.HIGH, 8.0, "0", "2")));
+        catalog.add(new CatalogEntry(List.of("GHSA-n"), "com.example:lib", List.of(
+                new VulnerableSymbol("lib.Quiet", "hum", VulnerableSymbol.Source.CATALOG),
+                new VulnerableSymbol("lib.AddedLater", "run", VulnerableSymbol.Source.CATALOG)), true, ""));
+        TriageReport report = service(TriageSettings.defaults(), null).triage(request());
+        Finding f = report.findings().getFirst();
+        assertEquals(Verdict.NOT_REACHABLE, f.verdict(), "a method this version does not have cannot run");
+        assertEquals(List.of(new VulnerableSymbol("lib.Quiet", "hum", VulnerableSymbol.Source.CATALOG)), f.symbols());
+        assertTrue(report.warnings().stream().anyMatch(w -> w.contains("lib.AddedLater.run") && w.contains("not in")),
+                report.warnings().toString());
+    }
+
+    @Test
+    void unusableInputIsAnErrorNotACleanReport() {
+        dependencies = List.of();
+        InputException empty = assertThrows(InputException.class,
+                () -> service(TriageSettings.defaults(), null).triage(request()));
+        assertTrue(empty.getMessage().contains("no Maven dependencies"));
+
+        dependencies = List.of(LIB, OTHER);
+        jars = Set.of();
+        advisories.put(LIB.coordinates(), List.of(advisory("GHSA-r", "com.example:lib", Severity.HIGH, 8.0, "0", "1.2")));
+        InputException noJars = assertThrows(InputException.class,
+                () -> service(TriageSettings.defaults(), null).triage(request()));
+        assertTrue(noJars.getMessage().contains("None of the 2 dependency jars were found"), noJars.getMessage());
+    }
+
+    @Test
+    void missingJarsDoNotMatterWithoutAdvisories() throws Exception {
+        jars = Set.of();
+        assertTrue(service(TriageSettings.defaults(), null).triage(request()).findings().isEmpty());
+    }
+
+    @Test
     void aMissingJarGivesUnknownAndAWarning() throws Exception {
         jars = Set.of(LIB.coordinates());
         advisories.put(OTHER.coordinates(), List.of(advisory("GHSA-o", "com.example:other", Severity.LOW, 3.0, "0", "2.1")));

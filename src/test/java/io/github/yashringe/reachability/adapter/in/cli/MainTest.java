@@ -106,6 +106,16 @@ class MainTest {
     }
 
     @Test
+    void anEmptyRepositoryIsAConfigurationErrorNotACleanResult() throws Exception {
+        Path empty = Files.createDirectories(temp.resolve("empty-repo"));
+        int exit = Main.run(new String[] {"scan", "--sbom", project.sbom().toString(), "--classes",
+                project.classes.toString(), "--maven-repo", empty.toString(), "--osv-offline",
+                project.osvRecords().toString()}, new PrintStream(out), new PrintStream(err), Map.of(), Clock.systemUTC());
+        assertEquals(Main.INVALID_INPUT, exit);
+        assertTrue(err.toString().contains("None of the 2 dependency jars were found in Maven repository"), err.toString());
+    }
+
+    @Test
     void helpAndVersion() throws Exception {
         assertEquals(Main.OK, Main.run(new String[] {"--help"}, new PrintStream(out), new PrintStream(err), Map.of(),
                 Clock.systemUTC()));

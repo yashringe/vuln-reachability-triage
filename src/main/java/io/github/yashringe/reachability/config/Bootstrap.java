@@ -54,11 +54,11 @@ public final class Bootstrap {
         ObjectMapper mapper = objectMapper();
         AdvisorySource advisories = options.osvOffline() != null
                 ? new OsvOfflineSource(options.osvOffline(), mapper)
-                : new OsvApiSource(JsonHttp.create(mapper, Duration.ofSeconds(30), 20L * 1024 * 1024),
+                : new OsvApiSource(JsonHttp.create(mapper, Duration.ofSeconds(30), 20L * 1024 * 1024, userAgent(toolVersion)),
                         options.osvUrl());
         SymbolAdvisor advisor = switch (options.llm()) {
             case NONE -> null;
-            case ANTHROPIC, OPENAI -> new LlmSymbolAdvisor(chatModel(options, env, mapper), mapper);
+            case ANTHROPIC, OPENAI -> new LlmSymbolAdvisor(chatModel(options, env, mapper, toolVersion), mapper);
         };
         TriageSettings settings = new TriageSettings(options.maxMethods(), options.suggestSymbols(),
                 options.explain(), advisor == null ? 0 : options.maxModelCalls());
@@ -78,8 +78,13 @@ public final class Bootstrap {
         return new Wiring(service, renderers);
     }
 
-    private static ChatModel chatModel(ScanOptions options, Map<String, String> env, ObjectMapper mapper) {
-        JsonHttp http = JsonHttp.create(mapper, Duration.ofSeconds(60), 2L * 1024 * 1024);
+    static String userAgent(String toolVersion) {
+        return "vuln-reachability-triage/" + toolVersion + " (+https://github.com/yashringe/vuln-reachability-triage)";
+    }
+
+    private static ChatModel chatModel(ScanOptions options, Map<String, String> env, ObjectMapper mapper,
+                                       String toolVersion) {
+        JsonHttp http = JsonHttp.create(mapper, Duration.ofSeconds(60), 2L * 1024 * 1024, userAgent(toolVersion));
         return switch (options.llm()) {
             case ANTHROPIC -> new AnthropicChatModel(http,
                     options.llmUrl() == null ? "https://api.anthropic.com" : options.llmUrl(),

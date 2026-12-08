@@ -14,10 +14,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -35,6 +37,7 @@ public final class OsvOfflineSource implements AdvisorySource {
     private final Path location;
     private final ObjectMapper mapper;
     private Map<String, List<JsonNode>> byPackage;
+    private Set<String> indexedPackages = Set.of();
 
     public OsvOfflineSource(Path location, ObjectMapper mapper) {
         this.location = location;
@@ -44,9 +47,13 @@ public final class OsvOfflineSource implements AdvisorySource {
     @Override
     public synchronized Map<Coordinates, List<Advisory>> advisoriesFor(Collection<Coordinates> coordinates)
             throws LookupException {
+        Set<String> wanted = new HashSet<>();
+        coordinates.forEach(c -> wanted.add(c.packageName()));
         try {
-            if (byPackage == null) {
-                byPackage = index();
+            if (byPackage == null || !indexedPackages.containsAll(wanted)) {
+                // The Maven export holds thousands of records; keep only the ones for these packages
+                byPackage = index(wanted);
+                indexedPackages = Set.copyOf(wanted);
             }
         } catch (IOException | RuntimeException e) {
             throw new LookupException("Cannot read OSV data in " + location + ": " + e.getMessage(), e);
@@ -75,7 +82,7 @@ public final class OsvOfflineSource implements AdvisorySource {
         }
     }
 
-    private Map<String, List<JsonNode>> index() throws IOException {
+    private Map<String, List<JsonNode>> index(Set<String> wanted) throws IOException {
         Map<String, List<JsonNode>> index = new HashMap<>();
         if (Files.isDirectory(location)) {
             try (Stream<Path> files = Files.walk(location)) {
@@ -85,7 +92,7 @@ public final class OsvOfflineSource implements AdvisorySource {
                         if (++count > MAX_RECORDS || Files.size(file) > MAX_RECORD_BYTES) {
                             throw new IOException("OSV record too large or too many records: " + file.getFileName());
                         }
-                        add(index, mapper.readTree(file.toFile()));
+                        add(index, mapper.readTree(file.toFile()), wanted);
                     }
                 }
             }
@@ -106,7 +113,7 @@ public final class OsvOfflineSource implements AdvisorySource {
                         if (bytes.length > MAX_RECORD_BYTES) {
                             throw new IOException("OSV record too large: " + entry.getName());
                         }
-                        add(index, mapper.readTree(bytes));
+                        add(index, mapper.readTree(bytes), wanted);
                     }
                 }
             }
@@ -116,12 +123,14 @@ public final class OsvOfflineSource implements AdvisorySource {
         return index;
     }
 
-    private static void add(Map<String, List<JsonNode>> index, JsonNode vuln) {
+    private static void add(Map<String, List<JsonNode>> index, JsonNode vuln, Set<String> wanted) {
         if (!vuln.isObject() || OsvJson.isWithdrawn(vuln) || !OsvJson.ID.matcher(vuln.path("id").asText("")).matches()) {
             return;
         }
         for (String name : OsvJson.mavenPackages(vuln)) {
-            index.computeIfAbsent(name, k -> new ArrayList<>()).add(vuln);
+            if (wanted.contains(name)) {
+                index.computeIfAbsent(name, k -> new ArrayList<>()).add(vuln);
+            }
         }
     }
 }

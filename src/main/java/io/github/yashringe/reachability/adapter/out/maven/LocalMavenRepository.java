@@ -29,6 +29,11 @@ public final class LocalMavenRepository implements ArtifactResolver {
         return Files.isRegularFile(jar) ? Optional.of(jar) : Optional.empty();
     }
 
+    @Override
+    public String description() {
+        return "Maven repository " + root;
+    }
+
     public Path root() {
         return root;
     }

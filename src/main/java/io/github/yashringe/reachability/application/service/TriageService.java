@@ -87,6 +87,11 @@ public final class TriageService {
         DependencySet dependencySet = dependencyReader.read(request.sbom());
         warnings.addAll(dependencySet.warnings());
         List<Dependency> dependencies = dependencySet.dependencies();
+        if (dependencies.isEmpty()) {
+            // An SBOM from the wrong tool or the wrong module would otherwise give a clean report
+            throw new InputException("The SBOM lists no Maven dependencies: " + request.sbom()
+                    + ". Check that it was generated for this project with cyclonedx-maven-plugin.");
+        }
 
         Map<Coordinates, List<Advisory>> found = advisorySource.advisoriesFor(
                 dependencies.stream().map(Dependency::coordinates).toList());
@@ -112,9 +117,15 @@ public final class TriageService {
                 missing++;
                 if (affected.containsKey(dependency)) {
                     warnings.add("Jar not found for vulnerable dependency " + dependency.coordinates().display()
-                            + "; run `mvn dependency:go-offline` or pass --maven-repo.");
+                            + " in " + artifactResolver.description() + ".");
                 }
             }
+        }
+        if (!affected.isEmpty() && jars.isEmpty()) {
+            // Every finding would be UNKNOWN, which the default policy does not fail on: refuse instead
+            throw new InputException("None of the " + dependencies.size() + " dependency jars were found in "
+                    + artifactResolver.description() + ". Download them first (mvn dependency:go-offline) "
+                    + "or point the tool at them (--maven-repo, --gradle-cache, --jars-dir).");
         }
         if (missing > 0) {
             warnings.add(missing + " of " + dependencies.size() + " dependency jars not found; "
@@ -169,10 +180,21 @@ public final class TriageService {
         boolean verified = false;
         boolean sound = false;
         if (entry.isPresent()) {
-            symbols = entry.get().symbols();
             sound = entry.get().callGraphSound();
-            verified = declared.isPresent()
-                    && symbols.stream().allMatch(s -> declared.get().declares(s.className(), s.method()));
+            symbols = entry.get().symbols();
+            if (declared.isPresent()) {
+                // A method that does not exist in this version cannot run, so only the present ones are
+                // searched. If none is present the entry probably names the wrong class: UNKNOWN.
+                List<VulnerableSymbol> present = symbols.stream()
+                        .filter(s -> declared.get().declares(s.className(), s.method())).toList();
+                verified = !present.isEmpty();
+                if (verified && present.size() < symbols.size()) {
+                    warnings.add(advisory.displayId() + ": " + symbols.stream().filter(s -> !present.contains(s))
+                            .map(VulnerableSymbol::display).toList() + " not in " + dependency.coordinates().display()
+                            + "; checked the other vulnerable methods.");
+                    symbols = present;
+                }
+            }
         } else if (declared.isPresent() && settings.suggestSymbols() && advisor != null) {
             symbols = SuggestedSymbols.ask(advisor, advisory, declared.get(), budget, warnings);
             verified = !symbols.isEmpty();
