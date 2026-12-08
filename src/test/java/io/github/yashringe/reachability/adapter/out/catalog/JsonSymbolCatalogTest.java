@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,7 +27,7 @@ class JsonSymbolCatalogTest {
     @Test
     void builtInCatalogCoversTheWellKnownCases() throws Exception {
         JsonSymbolCatalog catalog = JsonSymbolCatalog.load(MAPPER, List.of());
-        assertEquals(4, catalog.size());
+        assertEquals(10, catalog.size());
         CatalogEntry log4shell = catalog.find(advisory("GHSA-jfh8-c2jp-5v3q", "CVE-2021-44228",
                 "org.apache.logging.log4j:log4j-core")).orElseThrow();
         assertTrue(log4shell.callGraphSound());
@@ -42,6 +43,22 @@ class JsonSymbolCatalogTest {
     }
 
     @Test
+    void log4jOneAndSnakeYamlParserEntries() throws Exception {
+        JsonSymbolCatalog catalog = JsonSymbolCatalog.load(MAPPER, List.of());
+        CatalogEntry socketServer = catalog.find(advisory("GHSA-x", "CVE-2019-17571", "log4j:log4j")).orElseThrow();
+        assertEquals("<init>", socketServer.symbols().getFirst().method(), "constructors are not widened by CHA");
+        assertTrue(socketServer.callGraphSound());
+        assertFalse(catalog.find(advisory("GHSA-y", "CVE-2021-4104", "log4j:log4j")).orElseThrow().callGraphSound(),
+                "appenders come from configuration files through reflection");
+        for (String cve : List.of("CVE-2022-25857", "CVE-2022-38749", "CVE-2022-38750", "CVE-2022-38751",
+                "CVE-2022-38752", "CVE-2022-41854")) {
+            assertEquals("org.yaml.snakeyaml.parser.ParserImpl", catalog.find(advisory("GHSA-z", cve,
+                    "org.yaml:snakeyaml")).orElseThrow().symbols().getFirst().className(), cve);
+        }
+        assertTrue(catalog.find(advisory("GHSA-z", "CVE-2022-25857", "org.yaml:snakeyaml-engine")).isEmpty());
+    }
+
+    @Test
     void teamFilesOverrideBuiltInEntries() throws Exception {
         Path file = Files.writeString(temp.resolve("team.json"), """
                 {"version": 1, "entries": [{"ids": ["CVE-2022-1471"], "package": "org.yaml:snakeyaml",
@@ -49,13 +66,13 @@ class JsonSymbolCatalogTest {
         JsonSymbolCatalog catalog = JsonSymbolCatalog.load(MAPPER, List.of(file));
         CatalogEntry entry = catalog.find(advisory("GHSA-mjmj-j48q-9wg2", "CVE-2022-1471", "org.yaml:snakeyaml")).orElseThrow();
         assertEquals("org.yaml.snakeyaml.Yaml", entry.symbols().getFirst().className());
-        assertEquals(4, catalog.size());
+        assertEquals(10, catalog.size());
     }
 
     @Test
     void theExampleTeamCatalogInTheDocsIsValid() throws Exception {
         JsonSymbolCatalog catalog = JsonSymbolCatalog.load(MAPPER, List.of(Path.of("docs/team-catalog.example.json")));
-        assertEquals(5, catalog.size());
+        assertEquals(11, catalog.size());
     }
 
     @Test

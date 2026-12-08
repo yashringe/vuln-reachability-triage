@@ -82,6 +82,113 @@
       "references": [
         "https://github.com/advisories/GHSA-mjmj-j48q-9wg2"
       ]
+    },
+    {
+      "ids": [
+        "CVE-2019-17571"
+      ],
+      "package": "log4j:log4j",
+      "symbols": [
+        {
+          "class": "org.apache.log4j.net.SocketNode",
+          "method": "<init>"
+        }
+      ],
+      "callGraphSound": true,
+      "note": "Log4j 1.x SocketServer deserializes log events received over the network. Only a running SocketServer or SimpleSocketServer creates a SocketNode for each connection; logging itself is not affected. The constructor is used as the symbol because constructors are not widened by the call graph the way interface methods such as Runnable.run are.",
+      "references": [
+        "https://logging.apache.org/log4j/1.x/"
+      ]
+    },
+    {
+      "ids": [
+        "CVE-2021-4104"
+      ],
+      "package": "log4j:log4j",
+      "symbols": [
+        {
+          "class": "org.apache.log4j.net.JMSAppender",
+          "method": "<init>"
+        }
+      ],
+      "callGraphSound": false,
+      "note": "JMSAppender does JNDI lookups with names from the Log4j configuration. Appenders are created from the configuration file through reflection, so a missing call path proves nothing: check whether log4j.properties or log4j.xml configures a JMSAppender.",
+      "references": [
+        "https://logging.apache.org/log4j/1.x/"
+      ]
+    },
+    {
+      "ids": [
+        "CVE-2022-23302"
+      ],
+      "package": "log4j:log4j",
+      "symbols": [
+        {
+          "class": "org.apache.log4j.net.JMSSink",
+          "method": "<init>"
+        }
+      ],
+      "callGraphSound": true,
+      "note": "JMSSink is a standalone program that receives log events over JMS. It is only affected when it is run or created by the application.",
+      "references": [
+        "https://logging.apache.org/log4j/1.x/"
+      ]
+    },
+    {
+      "ids": [
+        "CVE-2022-23305"
+      ],
+      "package": "log4j:log4j",
+      "symbols": [
+        {
+          "class": "org.apache.log4j.jdbc.JDBCAppender",
+          "method": "<init>"
+        }
+      ],
+      "callGraphSound": false,
+      "note": "SQL injection through log messages written by JDBCAppender. Like every appender it is usually created from the configuration file through reflection: check the Log4j configuration for a JDBCAppender.",
+      "references": [
+        "https://logging.apache.org/log4j/1.x/"
+      ]
+    },
+    {
+      "ids": [
+        "CVE-2022-23307"
+      ],
+      "package": "log4j:log4j",
+      "symbols": [
+        {
+          "class": "org.apache.log4j.chainsaw.LoggingReceiver",
+          "method": "<init>"
+        }
+      ],
+      "callGraphSound": true,
+      "note": "The Chainsaw log viewer bundled with Log4j 1.x deserializes events it receives. Only affected when the application starts Chainsaw's receiver.",
+      "references": [
+        "https://logging.apache.org/log4j/1.x/"
+      ]
+    },
+    {
+      "ids": [
+        "CVE-2022-25857",
+        "CVE-2022-38749",
+        "CVE-2022-38750",
+        "CVE-2022-38751",
+        "CVE-2022-38752",
+        "CVE-2022-41854"
+      ],
+      "package": "org.yaml:snakeyaml",
+      "symbols": [
+        {
+          "class": "org.yaml.snakeyaml.parser.ParserImpl",
+          "method": "<init>"
+        }
+      ],
+      "callGraphSound": true,
+      "note": "Parsing crafted YAML can exhaust the stack or recurse too deeply (denial of service). Every way of reading YAML (load, loadAll, compose, parse) creates a ParserImpl, so an application that only writes YAML is not affected. A path usually means YAML is parsed somewhere: check whether that input can come from outside. Spring Boot parses its own configuration files with SnakeYAML; those are trusted.",
+      "references": [
+        "https://bitbucket.org/snakeyaml/snakeyaml/issues/551/snakeyaml-cves-from-oss-fuzz"
+      ]
     }
   ]
 }

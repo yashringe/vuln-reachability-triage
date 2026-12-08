@@ -63,6 +63,20 @@ class AsmCodeAnalyzerTest {
     }
 
     @Test
+    void constructorsWorkAsCatalogSymbols() throws Exception {
+        try (AnalyzedCode code = analyze(project.libraryJar)) {
+            Reachability r = Reachability.explore(code.callGraph(), 10_000);
+            var created = new io.github.yashringe.reachability.domain.model.VulnerableSymbol("lib.Substitutor", "<init>",
+                    io.github.yashringe.reachability.domain.model.VulnerableSymbol.Source.CATALOG);
+            assertTrue(r.shortestPathTo(created::matches).isPresent());
+            assertTrue(code.declaredIn(LIB).orElseThrow().declares("lib.Substitutor", "<init>"));
+            var neverCreated = new io.github.yashringe.reachability.domain.model.VulnerableSymbol("lib.Unused", "<init>",
+                    io.github.yashringe.reachability.domain.model.VulnerableSymbol.Source.CATALOG);
+            assertTrue(r.shortestPathTo(neverCreated::matches).isEmpty());
+        }
+    }
+
+    @Test
     void codeThatTheApplicationNeverCallsIsNotReachable() throws Exception {
         try (AnalyzedCode code = analyze(project.libraryJar)) {
             Reachability r = Reachability.explore(code.callGraph(), 10_000);
