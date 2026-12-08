@@ -39,6 +39,11 @@ class AcceptedRiskFileTest {
     }
 
     @Test
+    void theExampleInTheDocsIsValid() throws Exception {
+        assertEquals(1, AcceptedRiskFile.load(MAPPER, Path.of("docs/accepted-risks.example.json")).size());
+    }
+
+    @Test
     void rejectsEntriesThatCouldHideTheWrongFinding() throws Exception {
         invalid("{\"version\": 2, \"accepted\": []}", "expected");
         invalid(entry("\"id\": \"CVE-2022-1471\", \"reason\": \"r\""), "expires");

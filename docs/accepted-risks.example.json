@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "accepted": [
+    {
+      "id": "CVE-2022-1471",
+      "package": "org.yaml:snakeyaml",
+      "expires": "2027-03-31",
+      "reason": "Only parses YAML from our own configuration repository, never user input",
+      "reference": "EXC-2026-014"
+    }
+  ]
+}
