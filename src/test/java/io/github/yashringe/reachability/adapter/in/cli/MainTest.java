@@ -106,6 +106,20 @@ class MainTest {
     }
 
     @Test
+    void jarsCanComeFromAPlainFolder() throws Exception {
+        Path jars = Files.createDirectories(temp.resolve("jars"));
+        project.libraryJarWithPom(jars.resolve("renamed-library.jar"));
+        Path json = temp.resolve("folder.json");
+        int exit = Main.run(new String[] {"scan", "--sbom", project.sbom().toString(), "--classes",
+                project.classes.toString(), "--maven-repo", temp.resolve("no-repo").toString(), "--jars-dir",
+                jars.toString(), "--osv-offline", project.osvRecords().toString(), "--catalog",
+                project.catalog().toString(), "--json", json.toString()},
+                new PrintStream(out), new PrintStream(err), Map.of(), Clock.systemUTC());
+        assertEquals(Main.POLICY_FAILED, exit, err.toString());
+        assertTrue(Files.readString(json).contains("\"verdict\" : \"reachable\""));
+    }
+
+    @Test
     void anEmptyRepositoryIsAConfigurationErrorNotACleanResult() throws Exception {
         Path empty = Files.createDirectories(temp.resolve("empty-repo"));
         int exit = Main.run(new String[] {"scan", "--sbom", project.sbom().toString(), "--classes",

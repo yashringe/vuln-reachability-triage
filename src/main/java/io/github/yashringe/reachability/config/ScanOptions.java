@@ -12,6 +12,8 @@ public record ScanOptions(
         Path sbom,
         List<Path> classes,
         Path mavenRepository,
+        Path gradleCache,
+        List<Path> jarDirectories,
         String osvUrl,
         Path osvOffline,
         List<Path> catalogs,
@@ -30,6 +32,7 @@ public record ScanOptions(
 
     public ScanOptions {
         classes = List.copyOf(classes);
+        jarDirectories = List.copyOf(jarDirectories);
         catalogs = List.copyOf(catalogs);
         outputs = Map.copyOf(outputs);
     }

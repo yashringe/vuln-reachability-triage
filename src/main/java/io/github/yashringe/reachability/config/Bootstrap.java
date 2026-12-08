@@ -10,7 +10,10 @@ import io.github.yashringe.reachability.adapter.out.llm.AnthropicChatModel;
 import io.github.yashringe.reachability.adapter.out.llm.ChatModel;
 import io.github.yashringe.reachability.adapter.out.llm.LlmSymbolAdvisor;
 import io.github.yashringe.reachability.adapter.out.llm.OpenAiCompatibleChatModel;
-import io.github.yashringe.reachability.adapter.out.maven.LocalMavenRepository;
+import io.github.yashringe.reachability.adapter.out.jars.CompositeResolver;
+import io.github.yashringe.reachability.adapter.out.jars.GradleCache;
+import io.github.yashringe.reachability.adapter.out.jars.JarDirectory;
+import io.github.yashringe.reachability.adapter.out.jars.LocalMavenRepository;
 import io.github.yashringe.reachability.adapter.out.osv.OsvApiSource;
 import io.github.yashringe.reachability.adapter.out.osv.OsvOfflineSource;
 import io.github.yashringe.reachability.adapter.out.report.JsonReport;
@@ -19,6 +22,7 @@ import io.github.yashringe.reachability.adapter.out.report.SarifReport;
 import io.github.yashringe.reachability.adapter.out.sbom.CycloneDxReader;
 import io.github.yashringe.reachability.application.model.TriageSettings;
 import io.github.yashringe.reachability.application.port.AdvisorySource;
+import io.github.yashringe.reachability.application.port.ArtifactResolver;
 import io.github.yashringe.reachability.application.port.InputException;
 import io.github.yashringe.reachability.application.port.ReportRenderer;
 import io.github.yashringe.reachability.application.port.SymbolAdvisor;
@@ -26,6 +30,8 @@ import io.github.yashringe.reachability.application.service.TriageService;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /** Composition root: the only place that knows every adapter. */
@@ -65,7 +71,7 @@ public final class Bootstrap {
         TriageService service = new TriageService(
                 new CycloneDxReader(mapper),
                 advisories,
-                new LocalMavenRepository(options.mavenRepository()),
+                artifactResolver(options),
                 new AsmCodeAnalyzer(),
                 JsonSymbolCatalog.load(mapper, options.catalogs()),
                 advisor,
@@ -76,6 +82,15 @@ public final class Bootstrap {
                 "json", new JsonReport(mapper, toolVersion),
                 "sarif", new SarifReport(mapper, toolVersion, options.sarifManifest()));
         return new Wiring(service, renderers);
+    }
+
+    /** Explicit jar folders first, then the Maven repository, then Gradle's cache. */
+    static ArtifactResolver artifactResolver(ScanOptions options) {
+        List<ArtifactResolver> resolvers = new ArrayList<>();
+        options.jarDirectories().forEach(dir -> resolvers.add(new JarDirectory(dir)));
+        resolvers.add(new LocalMavenRepository(options.mavenRepository()));
+        resolvers.add(new GradleCache(options.gradleCache()));
+        return new CompositeResolver(resolvers);
     }
 
     static String userAgent(String toolVersion) {

@@ -29,6 +29,8 @@ public final class CliArguments {
               --sbom FILE              CycloneDX JSON SBOM (cyclonedx-maven-plugin, outputFormat=json)
               --classes DIR|JAR        compiled application classes, e.g. target/classes (repeatable)
               --maven-repo DIR         local Maven repository with the dependency jars (default ~/.m2/repository)
+              --gradle-cache DIR       Gradle's jar cache (default ~/.gradle/caches/modules-2/files-2.1)
+              --jars-dir DIR           folder of jars, e.g. from mvn dependency:copy-dependencies (repeatable)
               --osv-url URL            OSV API (default https://api.osv.dev)
               --osv-offline PATH       directory of OSV JSON files or Maven all.zip; no network access
               --catalog FILE           additional reviewed vulnerable-method entries (repeatable)
@@ -53,8 +55,9 @@ public final class CliArguments {
             """;
 
     private static final Set<String> FLAGS = Set.of("--suggest-symbols", "--explain");
-    private static final Set<String> REPEATABLE = Set.of("--classes", "--catalog");
-    private static final Set<String> OPTIONS = Set.of("--sbom", "--classes", "--maven-repo", "--osv-url",
+    private static final Set<String> REPEATABLE = Set.of("--classes", "--catalog", "--jars-dir");
+    private static final Set<String> OPTIONS = Set.of("--sbom", "--classes", "--maven-repo", "--gradle-cache",
+            "--jars-dir", "--osv-url",
             "--osv-offline", "--catalog", "--markdown", "--json", "--sarif", "--sarif-manifest", "--fail-on",
             "--min-severity", "--max-methods", "--llm", "--llm-model", "--llm-url", "--max-model-calls");
 
@@ -176,10 +179,14 @@ public final class CliArguments {
             throw new UsageException("--llm is set but neither --suggest-symbols nor --explain is enabled");
         }
         String mavenRepo = single(v, "--maven-repo", null);
+        String gradleCache = single(v, "--gradle-cache", null);
         return new ScanOptions(
                 Path.of(sbom),
                 classes,
                 mavenRepo == null ? home.resolve(".m2").resolve("repository") : Path.of(mavenRepo),
+                gradleCache == null ? home.resolve(".gradle").resolve("caches").resolve("modules-2").resolve("files-2.1")
+                        : Path.of(gradleCache),
+                v.getOrDefault("--jars-dir", List.of()).stream().map(Path::of).toList(),
                 single(v, "--osv-url", "https://api.osv.dev"),
                 v.containsKey("--osv-offline") ? Path.of(single(v, "--osv-offline", null)) : null,
                 v.getOrDefault("--catalog", List.of()).stream().map(Path::of).toList(),

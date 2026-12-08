@@ -29,6 +29,8 @@ class CliArgumentsTest {
         assertEquals(Path.of("bom.json"), o.sbom());
         assertEquals(List.of(Path.of("target/classes")), o.classes());
         assertEquals(Path.of("/home/dev/.m2/repository"), o.mavenRepository());
+        assertEquals(Path.of("/home/dev/.gradle/caches/modules-2/files-2.1"), o.gradleCache());
+        assertTrue(o.jarDirectories().isEmpty());
         assertEquals("https://api.osv.dev", o.osvUrl());
         assertNull(o.osvOffline());
         assertEquals(FailurePolicy.FailOn.REACHABLE, o.failurePolicy().failOn());
@@ -40,6 +42,7 @@ class CliArgumentsTest {
     @Test
     void allOptionsIncludingEqualsSyntaxAndRepeats() throws Exception {
         ScanOptions o = scan("scan", "--sbom=bom.json", "--classes", "a", "--classes=b", "--maven-repo", "/repo",
+                "--gradle-cache", "/gradle", "--jars-dir", "target/dependency", "--jars-dir", "libs",
                 "--osv-offline", "osv.zip", "--catalog", "c1.json", "--catalog", "c2.json", "--markdown", "r.md",
                 "--json", "r.json", "--sarif", "r.sarif", "--sarif-manifest", "svc/pom.xml", "--fail-on", "unknown",
                 "--min-severity", "high", "--max-methods", "2_000_000", "--llm", "openai", "--llm-url",
@@ -47,6 +50,8 @@ class CliArgumentsTest {
                 "--max-model-calls", "5");
         assertEquals(List.of(Path.of("a"), Path.of("b")), o.classes());
         assertEquals(Path.of("osv.zip"), o.osvOffline());
+        assertEquals(Path.of("/gradle"), o.gradleCache());
+        assertEquals(List.of(Path.of("target/dependency"), Path.of("libs")), o.jarDirectories());
         assertEquals(2, o.catalogs().size());
         assertEquals(3, o.outputs().size());
         assertEquals(FailurePolicy.FailOn.UNKNOWN, o.failurePolicy().failOn());

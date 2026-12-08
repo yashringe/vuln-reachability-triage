@@ -196,6 +196,27 @@ public final class SampleProject {
         return output;
     }
 
+    /** The library jar under another file name, with the pom.properties Maven writes into every jar. */
+    public Path libraryJarWithPom(Path jarFile) throws IOException {
+        Path withPom = root.resolve("lib-with-pom");
+        if (!Files.exists(withPom)) {
+            try (Stream<Path> files = Files.walk(libraryClasses)) {
+                for (Path file : (Iterable<Path>) files::iterator) {
+                    Path target = withPom.resolve(libraryClasses.relativize(file).toString());
+                    if (Files.isDirectory(file)) {
+                        Files.createDirectories(target);
+                    } else {
+                        Files.copy(file, target);
+                    }
+                }
+            }
+            Path pom = withPom.resolve("META-INF/maven/com.example/lib/pom.properties");
+            Files.createDirectories(pom.getParent());
+            Files.writeString(pom, "groupId=com.example\nartifactId=lib\nversion=1.0\n");
+        }
+        return jar(withPom, jarFile);
+    }
+
     public static Path jar(Path classesDir, Path jarFile) throws IOException {
         Files.createDirectories(jarFile.getParent());
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jarFile));
