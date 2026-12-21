@@ -36,6 +36,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -44,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 
 /**
@@ -113,13 +115,13 @@ public final class TriageService {
         }
 
         Map<Coordinates, Path> jars = new LinkedHashMap<>();
-        int missing = 0;
+        List<Coordinates> missing = new ArrayList<>();
         for (Dependency dependency : dependencies) {
             Optional<Path> jar = artifactResolver.jarFor(dependency.coordinates());
             if (jar.isPresent()) {
                 jars.put(dependency.coordinates(), jar.get());
             } else {
-                missing++;
+                missing.add(dependency.coordinates());
                 if (affected.containsKey(dependency)) {
                     warnings.add("Jar not found for vulnerable dependency " + dependency.coordinates().display()
                             + " in " + artifactResolver.description() + ".");
@@ -132,9 +134,9 @@ public final class TriageService {
                     + artifactResolver.description() + ". Download them first (mvn dependency:go-offline) "
                     + "or point the tool at them (--maven-repo, --gradle-cache, --jars-dir).");
         }
-        if (missing > 0) {
-            warnings.add(missing + " of " + dependencies.size() + " dependency jars not found; "
-                    + "calls through them are not followed.");
+        if (!missing.isEmpty()) {
+            warnings.add(missing.size() + " of " + dependencies.size() + " dependency jars not found; "
+                    + "calls into them are not followed.");
         }
 
         try (AnalyzedCode code = codeAnalyzer.analyze(request.applicationRoots(), jars)) {
@@ -144,8 +146,9 @@ public final class TriageService {
     }
 
     private TriageReport assessAll(String application, int dependencyCount, Map<Dependency, List<Advisory>> affected,
-                                   int advisoryCount, int jarsAnalysed, int jarsMissing, AnalyzedCode code,
-                                   TriageRequest request, List<String> warnings) throws InputException {
+                                   int advisoryCount, int jarsAnalysed, List<Coordinates> jarsMissing,
+                                   AnalyzedCode code, TriageRequest request, List<String> warnings)
+            throws InputException {
         if (code.applicationClasses() == 0) {
             throw new InputException("No application classes found in " + request.applicationRoots()
                     + ". Build the project first and pass target/classes (--classes) or the packaged jar (--jar).");
@@ -158,6 +161,16 @@ public final class TriageService {
         if (!reachability.complete()) {
             warnings.add("Call graph exploration stopped after " + reachability.visitedMethods()
                     + " methods (--max-methods). Findings without a path are UNKNOWN.");
+        }
+        Set<String> unresolved = new TreeSet<>(code.unresolvedTypes()); // sorted for a stable report
+        if (!jarsMissing.isEmpty() && !unresolved.isEmpty()) {
+            // The unknown classes may be in a missing jar, and their code may call anything
+            complete = false;
+            warnings.add("Reachable code uses classes that are in none of the analysed jars (" + sample(unresolved)
+                    + ") while " + jarsMissing.size() + (jarsMissing.size() == 1 ? " dependency jar is" : " dependency jars are")
+                    + " missing (" + sample(jarsMissing.stream().map(Coordinates::display).toList()) + "). Their code "
+                    + "could lead to vulnerable methods, so findings without a path are UNKNOWN. Add the missing jars "
+                    + "with --jars-dir (for a multi-module build: --jars-dir . after mvn package).");
         }
 
         ModelBudget budget = new ModelBudget(advisor == null ? 0 : settings.maxModelCalls());
@@ -172,10 +185,16 @@ public final class TriageService {
         findings.sort(ORDER);
 
         TriageReport.Statistics statistics = new TriageReport.Statistics(dependencyCount, affected.size(),
-                advisoryCount, jarsAnalysed, jarsMissing, code.applicationClasses(), reachability.visitedMethods(),
+                advisoryCount, jarsAnalysed, jarsMissing.size(), code.applicationClasses(), reachability.visitedMethods(),
                 complete, budget.used());
         return new TriageReport(application, clock.instant(), findings, FixPlanner.plan(findings),
                 statistics, warnings, advisor == null ? "none" : advisor.name());
+    }
+
+    /** The first three names and how many more there are. */
+    private static String sample(Collection<String> names) {
+        List<String> first = names.stream().limit(3).toList();
+        return String.join(", ", first) + (names.size() > 3 ? " and " + (names.size() - 3) + " more" : "");
     }
 
     private Finding assess(Dependency dependency, Advisory advisory, AnalyzedCode code, Reachability reachability,

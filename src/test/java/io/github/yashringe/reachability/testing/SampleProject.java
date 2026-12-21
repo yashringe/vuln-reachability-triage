@@ -196,6 +196,26 @@ public final class SampleProject {
         return output;
     }
 
+    /**
+     * Application classes that also call {@code other.Bridge.run()}, which calls the otherwise unused
+     * {@code lib.Unused.danger()} and so {@code lib.Secret.leak()}. The bridge is the SBOM's
+     * {@code com.example:other:2.0}; its jar is in {@code jars}, not in the Maven repository.
+     */
+    public record Bridge(Path classes, Path jars) {
+    }
+
+    public Bridge bridge() throws IOException {
+        Path bridgeClasses = compile(root.resolve("other-classes"), Map.of("other/Bridge.java",
+                "package other; public class Bridge { public static void run() { lib.Unused.danger(); } }"),
+                List.of(libraryClasses));
+        Path jars = root.resolve("other-jars");
+        jar(bridgeClasses, jars.resolve("other-2.0.jar"));
+        Map<String, String> application = new java.util.HashMap<>(APPLICATION);
+        application.put("app/UsesOther.java", "package app; public class UsesOther { void go() { other.Bridge.run(); } }");
+        return new Bridge(compile(root.resolve("app-with-other-classes"), application,
+                List.of(libraryClasses, bridgeClasses)), jars);
+    }
+
     /** The library jar under another file name, with the pom.properties Maven writes into every jar. */
     public Path libraryJarWithPom(Path jarFile) throws IOException {
         Path withPom = root.resolve("lib-with-pom");

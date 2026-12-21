@@ -182,6 +182,31 @@ class TriageServiceTest {
     }
 
     @Test
+    void callsIntoUnknownClassesWithAMissingJarMeanNoPathProvesNothing() throws Exception {
+        advisories.put(LIB.coordinates(), List.of(advisory("GHSA-n", "com.example:lib", Severity.HIGH, 8.0, "0", "2")));
+        catalog.add(entry("GHSA-n", "lib.Quiet", "hum", true));
+        analyzer.unresolved = Set.of("com.example.common.Config", "com.example.common.Loader", "a.B", "c.D");
+
+        TriageReport allJars = service(TriageSettings.defaults(), null).triage(request());
+        assertEquals(Verdict.NOT_REACHABLE, allJars.findings().getFirst().verdict(),
+                "with every jar present, unknown classes are not on the class path and cannot run");
+
+        jars = Set.of(LIB.coordinates());
+        TriageReport report = service(TriageSettings.defaults(), null).triage(request());
+        Finding f = report.findings().getFirst();
+        assertEquals(Verdict.UNKNOWN, f.verdict());
+        assertTrue(f.reason().contains("incomplete"), f.reason());
+        assertFalse(report.statistics().analysisComplete());
+        assertTrue(report.warnings().stream().anyMatch(w -> w.contains("(a.B, c.D, com.example.common.Config and 1 more)")
+                && w.contains("1 dependency jar is missing (com.example:other:2.0)") && w.contains("--jars-dir")),
+                report.warnings().toString());
+
+        analyzer.unresolved = Set.of();
+        assertEquals(Verdict.NOT_REACHABLE, service(TriageSettings.defaults(), null).triage(request())
+                .findings().getFirst().verdict(), "a missing jar that the explored code never calls does not matter");
+    }
+
+    @Test
     void modelSuggestionsAreCheckedAgainstTheJarAndCanOnlyRaiseTheVerdict() throws Exception {
         Advisory a = new Advisory("GHSA-m", List.of(), "Flaw in Danger and Quiet", "", Severity.HIGH, 7.5,
                 "com.example:lib", List.of(), List.of(), List.of());
@@ -310,6 +335,7 @@ class TriageServiceTest {
         boolean complete = true;
         boolean closed;
         int applicationClasses = 3;
+        Set<String> unresolved = Set.of();
 
         @Override
         public AnalyzedCode analyze(List<Path> roots, Map<Coordinates, Path> dependencyJars) {
@@ -342,6 +368,11 @@ class TriageServiceTest {
                 @Override
                 public boolean complete() {
                     return complete;
+                }
+
+                @Override
+                public Set<String> unresolvedTypes() {
+                    return unresolved;
                 }
 
                 @Override

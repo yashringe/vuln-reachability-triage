@@ -17,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -31,6 +32,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>
  * Not covered: reflection, {@code ServiceLoader}, code generated at run time, and framework
  * entry points that are not called from application code.
+ * <p>
+ * Calls to classes that are neither in the analysed code nor in the JDK are recorded as
+ * {@linkplain #unresolvedTypes() unresolved}: if a dependency jar is missing, they may lead into it.
  */
 final class ChaCallGraph implements CallGraph {
 
@@ -45,6 +49,8 @@ final class ChaCallGraph implements CallGraph {
     private final AtomicInteger unreadable;
     private final Map<String, List<MethodRef>> virtualTargets = new HashMap<>();
     private final Map<String, List<MethodRef>> instantiationTargets = new HashMap<>();
+    private final Set<String> checkedTypes = new HashSet<>();
+    private final Set<String> unresolved = new TreeSet<>();
     private final Map<String, Map<String, List<CallSite>>> parsed = new LinkedHashMap<>(256, 0.75f, true) {
         @java.io.Serial
         private static final long serialVersionUID = 1L;
@@ -96,6 +102,7 @@ final class ChaCallGraph implements CallGraph {
         List<CallSite> sites = callSites(owner).getOrDefault(ClassInfo.key(method.name(), method.descriptor()), List.of());
         Set<MethodRef> out = new LinkedHashSet<>();
         for (CallSite site : sites) {
+            checkKnown(site.owner());
             switch (site.kind()) {
                 case STATIC -> {
                     Resolved r = resolveUp(site.owner(), site.name(), site.descriptor());
@@ -132,6 +139,7 @@ final class ChaCallGraph implements CallGraph {
     private Resolved declared(String className, String name, String descriptor) {
         ClassInfo c = classes.get(className);
         if (c == null) {
+            checkKnown(className);
             return null;
         }
         String key = ClassInfo.key(name, descriptor);
@@ -148,6 +156,7 @@ final class ChaCallGraph implements CallGraph {
         while (current != null && seen.add(current)) {
             ClassInfo c = classes.get(current);
             if (c == null) {
+                checkKnown(current); // the method may be inherited from it
                 break;
             }
             Integer access = c.methods().get(key);
@@ -165,6 +174,7 @@ final class ChaCallGraph implements CallGraph {
             }
             ClassInfo c = classes.get(i);
             if (c == null) {
+                checkKnown(i); // it may have a default method
                 continue;
             }
             Integer access = c.methods().get(key);
@@ -238,6 +248,7 @@ final class ChaCallGraph implements CallGraph {
             ClassInfo c = classes.get(type);
             if (c == null) {
                 extendsJdkType |= !"java/lang/Object".equals(type);
+                checkKnown(type);
                 continue;
             }
             for (Map.Entry<String, Integer> m : c.methods().entrySet()) {
@@ -270,12 +281,31 @@ final class ChaCallGraph implements CallGraph {
         while (current != null && seen.add(current)) {
             ClassInfo c = classes.get(current);
             if (c == null) {
+                checkKnown(current);
                 return;
             }
             if (c.methods().containsKey("<clinit>()V")) {
                 out.add(ref(c.name(), "<clinit>()V"));
             }
             current = c.superName();
+        }
+    }
+
+    // ------------------------------------------------------------------ unresolved types
+
+    /**
+     * Classes that visited code uses but that are neither in the analysed code nor in the JDK,
+     * with dots, sorted. Complete once the exploration has finished.
+     */
+    synchronized Set<String> unresolvedTypes() {
+        Set<String> names = new TreeSet<>();
+        unresolved.forEach(type -> names.add(type.replace('/', '.')));
+        return java.util.Collections.unmodifiableSet(names);
+    }
+
+    private void checkKnown(String type) {
+        if (checkedTypes.add(type) && !classes.containsKey(type) && !JdkTypes.isJdk(type)) {
+            unresolved.add(type);
         }
     }
 

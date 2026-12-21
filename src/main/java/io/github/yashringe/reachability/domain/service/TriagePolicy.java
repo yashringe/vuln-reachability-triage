@@ -24,7 +24,8 @@ public final class TriagePolicy {
      *
      * @param dependencyAnalysed the dependency's jar was found and read
      * @param symbolsVerified    every symbol exists in the dependency's jar
-     * @param analysisComplete   the call graph was explored completely and all classes could be read
+     * @param analysisComplete   the call graph was explored completely, all classes could be read and no
+     *                           explored code calls into a jar that is missing
      * @param callGraphSound     the catalog says the vulnerability needs an ordinary call
      */
     public record Evidence(List<VulnerableSymbol> symbols, boolean dependencyAnalysed, boolean symbolsVerified,
@@ -55,7 +56,8 @@ public final class TriagePolicy {
             return new Decision(Verdict.UNKNOWN, "The vulnerable methods were not found in this version's code.");
         }
         if (!e.analysisComplete()) {
-            return new Decision(Verdict.UNKNOWN, "The call graph analysis did not finish, so a missing path proves nothing.");
+            return new Decision(Verdict.UNKNOWN,
+                    "The call graph is incomplete (see the warnings), so a missing path proves nothing.");
         }
         boolean allReviewed = e.symbols().stream().allMatch(s -> s.source() == VulnerableSymbol.Source.CATALOG);
         if (!allReviewed) {

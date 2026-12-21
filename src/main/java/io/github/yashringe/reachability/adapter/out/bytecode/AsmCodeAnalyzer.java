@@ -170,6 +170,11 @@ public final class AsmCodeAnalyzer implements CodeAnalyzer {
         }
 
         @Override
+        public Set<String> unresolvedTypes() {
+            return graph.unresolvedTypes();
+        }
+
+        @Override
         public List<String> warnings() {
             List<String> all = new ArrayList<>(warnings);
             if (unreadable.get() > 0) {

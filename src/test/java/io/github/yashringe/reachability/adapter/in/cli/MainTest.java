@@ -170,6 +170,43 @@ class MainTest {
     }
 
     @Test
+    void codeInAMissingJarIsNotTakenAsProofThatNothingIsReachable() throws Exception {
+        SampleProject.Bridge bridge = project.bridge();
+        Path withoutJar = temp.resolve("without.json");
+        Path withJar = temp.resolve("with.json");
+        List<String> base = List.of("scan", "--sbom", project.sbom().toString(), "--classes", bridge.classes().toString(),
+                "--maven-repo", project.repository.toString(), "--osv-offline", project.osvRecords().toString(),
+                "--catalog", project.catalog().toString(), "--fail-on", "never");
+        // com.example:other:2.0 is not in the repository; the application calls into it
+        assertEquals(Main.OK, runArgs(base, "--json", withoutJar.toString()), err.toString());
+        JsonNode without = new ObjectMapper().readTree(withoutJar.toFile());
+        assertEquals("unknown", verdictOf(without, "CVE-2099-0002"), "not 'not_reachable': other.Bridge was not analysed");
+        assertTrue(without.path("warnings").toString().contains("other.Bridge"), without.path("warnings").toString());
+
+        assertEquals(Main.OK, runArgs(base, "--json", withJar.toString(), "--jars-dir", bridge.jars().toString()),
+                err.toString());
+        JsonNode with = new ObjectMapper().readTree(withJar.toFile());
+        assertEquals("reachable", verdictOf(with, "CVE-2099-0002"), "with the jar, the path through it is found");
+    }
+
+    private int runArgs(List<String> base, String... extra) {
+        List<String> args = new ArrayList<>(base);
+        args.addAll(List.of(extra));
+        return Main.run(args.toArray(String[]::new), new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8), Map.of(),
+                Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC));
+    }
+
+    private static String verdictOf(JsonNode report, String displayId) {
+        for (JsonNode f : report.path("findings")) {
+            if (f.path("advisory").path("displayId").asText().equals(displayId)) {
+                return f.path("verdict").asText();
+            }
+        }
+        return "absent";
+    }
+
+    @Test
     void anEmptyRepositoryIsAConfigurationErrorNotACleanResult() throws Exception {
         Path empty = Files.createDirectories(temp.resolve("empty-repo"));
         int exit = Main.run(new String[] {"scan", "--sbom", project.sbom().toString(), "--classes",

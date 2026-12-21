@@ -71,7 +71,13 @@ java -jar vuln-triage.jar scan --sbom target/bom.json --classes target/classes -
 # 3. Jars copied into a folder (works for any build tool)
 mvn dependency:copy-dependencies
 java -jar vuln-triage.jar scan --sbom target/bom.json --classes target/classes --jars-dir target/dependency
+
+# 4. One module of a multi-module build: its sibling modules' jars are in their target folders
+mvn package
+java -jar vuln-triage.jar scan --sbom web/target/bom.json --classes web/target/classes --jars-dir .
 ```
+
+A dependency jar that cannot be found matters when the code calls into it: the call graph cannot see what the jar's code calls next. Then findings without a path are **unknown**, never "not reachable", and a warning names the missing jars ([ADR 7](docs/adr/0007-missing-jars-make-the-analysis-incomplete.md)).
 
 Exit codes: `0` passed, `1` the `--fail-on` policy failed, `2` invalid input, `3` lookup or analysis error. A failed OSV lookup, an SBOM without Maven dependencies, or vulnerable dependencies whose jars cannot be found are errors, never a clean report.
 
@@ -82,7 +88,7 @@ Exit codes: `0` passed, `1` the `--fail-on` policy failed, `2` invalid input, `3
 | `--accepted accepted-risks.json` | known risks with reason and end date: still reported, but they do not fail the build ([format](docs/accepted-risks.example.json)) |
 | `--openvex triage.openvex.json` | VEX statements for Trivy, Grype and other scanners |
 | `--sarif triage.sarif --sarif-manifest pom.xml` | code scanning alerts on the line that declares the dependency |
-| `--maven-repo`, `--gradle-cache`, `--jars-dir` | where the dependency jars are; asked in the order jar folders, Maven, Gradle |
+| `--maven-repo`, `--gradle-cache`, `--jars-dir` | where the dependency jars are; asked in the order jar folders, Maven, Gradle. `--jars-dir` searches four levels deep, so the root of a multi-module build finds `module/target/*.jar` |
 | `--osv-offline Maven-all.zip` | no network: the [OSV export](https://osv-vulnerabilities.storage.googleapis.com/Maven/all.zip) or a folder of OSV JSON files |
 | `--catalog team.json` | add reviewed vulnerable methods ([guide](docs/catalog.md)) |
 | `--llm anthropic --suggest-symbols --explain` | let a model propose vulnerable methods and explain reachable findings. Keys only from `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`; `--llm openai --llm-url http://localhost:11434/v1 --llm-model qwen2.5:7b` works with Ollama |
@@ -131,6 +137,7 @@ Every entry needs a reason and an end date. After the date the finding counts ag
 - **Also followed:** lambdas and method references, static initialisers, and methods of classes that extend JDK types (`Thread.run`, `Comparator.compare`), since the JDK calls those back.
 - **Lazy:** class headers are read up front, method bodies only when the search reaches them. One breadth-first search answers all advisories, and gives the shortest path.
 - **Not followed:** reflection, `ServiceLoader`, code generated at run time, and framework entry points your code does not call. This is the reason "not reachable" needs a catalog entry that says the vulnerability needs an ordinary call.
+- **Missing jars:** calls into classes that are in no analysed jar and not in the JDK are recorded. If a dependency jar is missing, such a call may lead into it, and the analysis counts as incomplete.
 
 The built-in catalog (`src/main/resources/curated-symbols.json`) covers Log4Shell and CVE-2021-45046, Text4Shell, the SnakeYAML constructor issue and its six parser denial-of-service CVEs, and five Log4j 1.x CVEs (SocketServer, JMSAppender, JMSSink, JDBCAppender, Chainsaw). Each entry says whether a missing call path is meaningful (`callGraphSound`); entries for things created from configuration files, such as Log4j 1.x appenders, can make a finding reachable but never dismiss it. [docs/catalog.md](docs/catalog.md) explains how to write and review entries.
 
@@ -163,8 +170,8 @@ mvn verify        # unit + integration tests, JaCoCo line coverage gate 85 %, Ar
 - **Domain:** Maven version ordering (`1.10 > 1.9`, `2.0-rc1 < 2.0`, qualifiers), affected ranges with Log4Shell's three maintenance lines, CVSS 3.1 scores of real CVEs, every branch of the verdict policy, BFS limits and cycles, fix planning when no single version fixes everything, accepted risks never failing the build.
 - **Call graph:** a small app and library are compiled during the test and analysed as classes, as a jar in a Maven repository and as a Spring Boot jar: interface dispatch, `Thread` callbacks, static initialisers, lambdas, template methods, constructors as symbols, unreachable code, corrupt jars and class files, duplicate classes, limits.
 - **Adapters:** OSV API against a local HTTP server (batching, pagination, retries with `Retry-After`, no retry on 4xx, response limits, withdrawn records, User-Agent), offline OSV folder and zip, CycloneDX edge cases and dependency chains, Gradle cache and jar folders, nested jars with zip-slip names and size limits, catalog and accepted-risk validation, both model APIs, report escaping, SARIF lines and suppressions, OpenVEX statuses.
-- **Use case:** model suggestions that are invented, not declared or not Java names are dropped; model symbols never give "not reachable"; methods missing from a version are skipped with a warning; unusable input is an error, not a clean report.
-- **End to end:** the CLI on the sample project with real files (classes, a jar folder and a Spring Boot jar), checking verdicts, call path, fix plan, SARIF, OpenVEX, accepted risks and exit codes.
+- **Use case:** model suggestions that are invented, not declared or not Java names are dropped; model symbols never give "not reachable"; methods missing from a version are skipped with a warning; calls into a missing jar make the analysis incomplete; unusable input is an error, not a clean report.
+- **End to end:** the CLI on the sample project with real files (classes, a jar folder and a Spring Boot jar), checking verdicts, call path, fix plan, SARIF, OpenVEX, accepted risks and exit codes, and a vulnerable method reached only through a jar that is first missing, then supplied.
 
 CI also scans the tool with itself, through the GitHub Action in this repository.
 

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -21,10 +22,16 @@ import java.util.zip.ZipFile;
  * A folder of jars, for example from {@code mvn dependency:copy-dependencies} or a Gradle copy task.
  * A jar is found by its file name ({@code artifactId-version.jar}) or, if it was renamed, by the
  * {@code META-INF/maven/.../pom.properties} that Maven writes into every jar it builds.
+ * <p>
+ * Subfolders are searched four levels deep, so the root of a multi-module build finds the
+ * modules' own jars ({@code module/target/module-1.0.jar}, {@code module/build/libs/module-1.0.jar}).
  */
 public final class JarDirectory implements ArtifactResolver {
 
     private static final int MAX_JARS = 20_000;
+    private static final int DEPTH = 4;
+    /** Jars with these classifiers carry the same pom.properties as the real jar but no usable classes. */
+    private static final Pattern NOT_CODE = Pattern.compile(".*-(sources|javadoc|test-sources|tests)\\.jar");
 
     private final Path root;
     private Map<String, Path> byFileName;
@@ -55,7 +62,7 @@ public final class JarDirectory implements ArtifactResolver {
             return;
         }
         List<Path> jars;
-        try (Stream<Path> files = Files.walk(root, 3)) {
+        try (Stream<Path> files = Files.walk(root, DEPTH)) {
             jars = files.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().endsWith(".jar"))
                     .sorted()
                     .limit(MAX_JARS)
@@ -64,8 +71,11 @@ public final class JarDirectory implements ArtifactResolver {
             throw new UncheckedIOException("Cannot list jars in " + root, e);
         }
         for (Path jar : jars) {
-            byFileName.putIfAbsent(jar.getFileName().toString(), jar);
-            pomCoordinates(jar).ifPresent(c -> byPomProperties.putIfAbsent(c, jar));
+            String name = jar.getFileName().toString();
+            byFileName.putIfAbsent(name, jar);
+            if (!NOT_CODE.matcher(name).matches()) {
+                pomCoordinates(jar).ifPresent(c -> byPomProperties.putIfAbsent(c, jar));
+            }
         }
     }
 

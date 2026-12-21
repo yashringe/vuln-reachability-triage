@@ -22,6 +22,14 @@ tag from the section with the same version.
   GitHub Action (`uses: yashringe/vuln-reachability-triage@v1.3.0`).
 
 ### Fixed
+- **A vulnerable method reached only through a missing dependency jar could be reported as "not
+  reachable".** The call graph cannot see inside a jar it does not have, for example a sibling module
+  of a multi-module build that is not in `~/.m2`. Calls into classes that no analysed jar or the JDK
+  provides are now recorded; if a jar is missing and the code calls such classes, findings without a
+  path are unknown and a warning names the missing jars
+  ([ADR 7](docs/adr/0007-missing-jars-make-the-analysis-incomplete.md)). This also affected 1.2.1.
+- `--jars-dir` searches four levels deep (`--jars-dir .` finds the jars of all modules of a build)
+  and no longer takes a `-sources` or `-javadoc` jar for the real one.
 - An SBOM without Maven dependencies, or vulnerable dependencies whose jars cannot be found, gave a
   clean result or only unknown findings (which the default policy does not fail on). Both are now
   input errors (exit code 2).

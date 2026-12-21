@@ -55,6 +55,18 @@ class JarLocationsTest {
     }
 
     @Test
+    void theRootOfAMultiModuleBuildFindsTheModulesJarsButNotTheirSources() throws Exception {
+        SampleProject project = SampleProject.create(temp.resolve("project"));
+        Path build = temp.resolve("build");
+        Path gradleModule = build.resolve("lib/build/libs/library.jar"); // four levels down, renamed
+        Files.createDirectories(gradleModule.getParent());
+        // sorts before library.jar and has the same pom.properties
+        project.libraryJarWithPom(gradleModule.resolveSibling("library-1.0-sources.jar"));
+        project.libraryJarWithPom(gradleModule);
+        assertEquals(Optional.of(gradleModule.toAbsolutePath().normalize()), new JarDirectory(build).jarFor(LIB));
+    }
+
+    @Test
     void theFirstPlaceThatHasTheJarWins() throws Exception {
         Path a = Files.writeString(temp.resolve("a.jar"), "a");
         ArtifactResolver first = c -> c.equals(LIB) ? Optional.of(a) : Optional.empty();

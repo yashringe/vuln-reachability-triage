@@ -100,6 +100,40 @@ class AsmCodeAnalyzerTest {
     }
 
     @Test
+    void recordsCallsIntoClassesThatNoJarProvides() throws Exception {
+        try (AnalyzedCode code = analyze(project.libraryJar)) {
+            Reachability.explore(code.callGraph(), 10_000);
+            assertEquals(java.util.Set.of(), code.unresolvedTypes(), "JDK classes (System, List, Thread) are known");
+        }
+        SampleProject.Bridge bridge = project.bridge();
+        try (AnalyzedCode code = new AsmCodeAnalyzer().analyze(List.of(bridge.classes()), Map.of(LIB, project.libraryJar))) {
+            Reachability r = Reachability.explore(code.callGraph(), 10_000);
+            assertEquals(java.util.Set.of("other.Bridge"), code.unresolvedTypes());
+            assertTrue(path(r, "lib/Secret", "leak").isEmpty(), "the path through the missing jar is invisible");
+            assertTrue(code.complete(), "every class that was found could be read");
+        }
+        Coordinates other = new Coordinates("com.example", "other", "2.0");
+        try (AnalyzedCode code = new AsmCodeAnalyzer().analyze(List.of(bridge.classes()),
+                Map.of(LIB, project.libraryJar, other, bridge.jars().resolve("other-2.0.jar")))) {
+            Reachability r = Reachability.explore(code.callGraph(), 10_000);
+            assertEquals(java.util.Set.of(), code.unresolvedTypes());
+            assertEquals(List.of("app.UsesOther.go()", "other.Bridge.run()", "lib.Unused.danger()", "lib.Secret.leak()"),
+                    path(r, "lib/Secret", "leak").orElseThrow());
+        }
+    }
+
+    @Test
+    void jdkPackagesComeFromTheRuntime() {
+        assertTrue(JdkTypes.isJdk("java/lang/String"));
+        assertTrue(JdkTypes.isJdk("javax/net/ssl/SSLContext"));
+        assertTrue(JdkTypes.isJdk("sun/misc/Unsafe"));
+        assertTrue(JdkTypes.isJdk("[Ljava/lang/Object;"));
+        assertFalse(JdkTypes.isJdk("javax/servlet/http/HttpServlet"), "Servlet API comes from a jar");
+        assertFalse(JdkTypes.isJdk("org/yaml/snakeyaml/Yaml"));
+        assertFalse(JdkTypes.isJdk("NoPackage"));
+    }
+
+    @Test
     void unreadableJarsMakeTheAnalysisIncomplete() throws Exception {
         Path corrupt = Files.writeString(temp.resolve("corrupt.jar"), "not a zip file");
         try (AnalyzedCode code = analyze(corrupt)) {

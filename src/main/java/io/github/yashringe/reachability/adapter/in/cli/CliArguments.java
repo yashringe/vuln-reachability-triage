@@ -34,7 +34,8 @@ public final class CliArguments {
                                        (classes, nested dependency jars and SBOM are read from it) or a plain jar
               --maven-repo DIR         local Maven repository with the dependency jars (default ~/.m2/repository)
               --gradle-cache DIR       Gradle's jar cache (default ~/.gradle/caches/modules-2/files-2.1)
-              --jars-dir DIR           folder of jars, e.g. from mvn dependency:copy-dependencies (repeatable)
+              --jars-dir DIR           folder of jars, e.g. from mvn dependency:copy-dependencies, or the root of a
+                                       multi-module build to find the modules' jars (repeatable)
               --osv-url URL            OSV API (default https://api.osv.dev)
               --osv-offline PATH       directory of OSV JSON files or Maven all.zip; no network access
               --catalog FILE           additional reviewed vulnerable-method entries (repeatable)
