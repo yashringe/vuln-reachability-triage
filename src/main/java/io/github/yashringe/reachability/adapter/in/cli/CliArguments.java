@@ -5,6 +5,7 @@ import io.github.yashringe.reachability.config.ScanOptions;
 import io.github.yashringe.reachability.domain.model.Severity;
 import io.github.yashringe.reachability.domain.service.FailurePolicy;
 
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -149,7 +150,7 @@ public final class CliArguments {
     private static ScanOptions toOptions(Map<String, List<String>> v, Path home) throws UsageException {
         String sbom = single(v, "--sbom", null);
         String jar = single(v, "--jar", null);
-        List<Path> classes = v.getOrDefault("--classes", List.of()).stream().map(Path::of).toList();
+        List<Path> classes = paths(v, "--classes", home);
         if (jar != null && !classes.isEmpty()) {
             throw new UsageException("Use either --classes or --jar");
         }
@@ -166,10 +167,10 @@ public final class CliArguments {
         for (String format : List.of("markdown", "json", "sarif", "openvex")) {
             String file = single(v, "--" + format, null);
             if (file != null) {
-                outputs.put(format, Path.of(file));
+                outputs.put(format, path("--" + format, file, home));
             }
         }
-        if (outputs.values().stream().distinct().count() < outputs.size()) {
+        if (outputs.values().stream().map(p -> p.toAbsolutePath().normalize()).distinct().count() < outputs.size()) {
             throw new UsageException("Each report needs its own file");
         }
         FailurePolicy policy;
@@ -200,17 +201,17 @@ public final class CliArguments {
         String mavenRepo = single(v, "--maven-repo", null);
         String gradleCache = single(v, "--gradle-cache", null);
         return new ScanOptions(
-                sbom == null ? null : Path.of(sbom),
+                sbom == null ? null : path("--sbom", sbom, home),
                 classes,
-                jar == null ? null : Path.of(jar),
-                mavenRepo == null ? home.resolve(".m2").resolve("repository") : Path.of(mavenRepo),
+                jar == null ? null : path("--jar", jar, home),
+                mavenRepo == null ? home.resolve(".m2").resolve("repository") : path("--maven-repo", mavenRepo, home),
                 gradleCache == null ? home.resolve(".gradle").resolve("caches").resolve("modules-2").resolve("files-2.1")
-                        : Path.of(gradleCache),
-                v.getOrDefault("--jars-dir", List.of()).stream().map(Path::of).toList(),
+                        : path("--gradle-cache", gradleCache, home),
+                paths(v, "--jars-dir", home),
                 single(v, "--osv-url", "https://api.osv.dev"),
-                v.containsKey("--osv-offline") ? Path.of(single(v, "--osv-offline", null)) : null,
-                v.getOrDefault("--catalog", List.of()).stream().map(Path::of).toList(),
-                v.containsKey("--accepted") ? Path.of(single(v, "--accepted", null)) : null,
+                v.containsKey("--osv-offline") ? path("--osv-offline", single(v, "--osv-offline", null), home) : null,
+                paths(v, "--catalog", home),
+                v.containsKey("--accepted") ? path("--accepted", single(v, "--accepted", null), home) : null,
                 outputs,
                 single(v, "--sarif-manifest", "pom.xml"),
                 single(v, "--vex-author", "vuln-reachability-triage"),
@@ -223,6 +224,32 @@ public final class CliArguments {
                 suggest,
                 explain,
                 integer(v, "--max-model-calls", 20, 1, 500));
+    }
+
+    /**
+     * A path option. A leading {@code ~} means the home folder, also where the shell does not expand
+     * it (PowerShell passes {@code ~/.m2} to programs unchanged).
+     */
+    static Path path(String option, String value, Path home) throws UsageException {
+        try {
+            if (value.equals("~")) {
+                return home;
+            }
+            if (value.startsWith("~/") || value.startsWith("~\\")) {
+                return home.resolve(value.substring(2));
+            }
+            return Path.of(value);
+        } catch (InvalidPathException e) {
+            throw new UsageException(option + " is not a valid path: " + value);
+        }
+    }
+
+    private static List<Path> paths(Map<String, List<String>> values, String option, Path home) throws UsageException {
+        List<Path> result = new ArrayList<>();
+        for (String value : values.getOrDefault(option, List.of())) {
+            result.add(path(option, value, home));
+        }
+        return List.copyOf(result);
     }
 
     private static Severity severity(String text) {

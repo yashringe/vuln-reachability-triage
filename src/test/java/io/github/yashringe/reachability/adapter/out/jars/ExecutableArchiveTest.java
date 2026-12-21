@@ -39,6 +39,10 @@ class ExecutableArchiveTest {
             folder = nested.getParent().getParent();
         }
         assertFalse(Files.exists(folder), "temporary files are deleted on close");
+
+        ExecutableArchive again = ExecutableArchive.open(jar);
+        again.close();
+        again.close(); // closing twice is harmless (the shutdown hook is already gone)
     }
 
     @Test

@@ -39,7 +39,23 @@ public final class Main {
         System.exit(run(args, out, err, System.getenv(), Clock.systemUTC()));
     }
 
+    /**
+     * Runs the command. Never throws: an unexpected failure exits with {@link #ERROR}, not with the
+     * JVM's 1, which would read as "the policy failed".
+     */
     public static int run(String[] args, PrintStream out, PrintStream err, Map<String, String> env, Clock clock) {
+        try {
+            return dispatch(args, out, err, env, clock);
+        } catch (OutOfMemoryError e) {
+            err.println("error: out of memory. Give the JVM more (java -Xmx4g -jar ...) or lower --max-methods.");
+            return ERROR;
+        } catch (RuntimeException e) {
+            err.println("error: unexpected failure: " + e);
+            return ERROR;
+        }
+    }
+
+    private static int dispatch(String[] args, PrintStream out, PrintStream err, Map<String, String> env, Clock clock) {
         CliArguments.Command command;
         try {
             command = CliArguments.parse(args, Path.of(System.getProperty("user.home")));

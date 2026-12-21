@@ -136,6 +136,23 @@ class MainTest {
     }
 
     @Test
+    void unexpectedFailuresExitWithThreeNotWithThePolicyCode() throws Exception {
+        Map<String, String> broken = new java.util.AbstractMap<>() {
+            @Override
+            public java.util.Set<Map.Entry<String, String>> entrySet() {
+                throw new IllegalStateException("broken environment");
+            }
+        };
+        List<String> args = new ArrayList<>(List.of("scan", "--sbom", project.sbom().toString(), "--classes",
+                project.classes.toString(), "--osv-offline", project.osvRecords().toString(), "--llm", "anthropic",
+                "--explain"));
+        assertEquals(Main.ERROR, Main.run(args.toArray(String[]::new), new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8), broken, Clock.systemUTC()));
+        assertTrue(err.toString().contains("unexpected failure: java.lang.IllegalStateException: broken environment"),
+                err.toString());
+    }
+
+    @Test
     void scansASpringBootJarWithItsOwnSbomAndNestedJars() throws Exception {
         Path jar = project.springBootJar(temp.resolve("dist/app.jar"), true);
         Path json = temp.resolve("boot.json");

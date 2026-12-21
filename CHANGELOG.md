@@ -37,6 +37,15 @@ tag from the section with the same version.
   commons-text 1.8) made older versions unknown. Methods missing from the scanned version are skipped
   with a warning.
 - Reports printed to standard output turned non-ASCII characters into `?` under a POSIX locale.
+- An unexpected error, or running out of memory, ended the JVM with exit code 1, which reads as "the
+  policy failed". It is now exit code 3 with a message (for memory: raise `-Xmx` or lower `--max-methods`).
+- Windows: SARIF locations given as `examples\app\pom.xml` were not valid URIs and matched no file in
+  code scanning; they are now `examples/app/pom.xml` (spaces and non-ASCII characters percent-encoded).
+  `~` at the start of a path option works in PowerShell, which does not expand it, and an invalid path
+  is a usage error instead of a stack trace.
+- The temporary copies of a Spring Boot jar's nested jars are deleted when a scan is interrupted.
+- Two report options that name the same file in different ways (`out/r.json`, `./out/r.json`) are
+  rejected like identical ones.
 
 ### Changed
 - `--llm openai` needs `--llm-model`; there is no model name that is right for OpenAI, Ollama and vLLM.

@@ -28,7 +28,8 @@ import java.util.zip.ZipEntry;
  * attribute {@code Sbom-Location}. Scanning the archive checks exactly what is shipped.
  * <p>
  * Nested jars are copied to a private temporary folder, under generated names (entry names never
- * become paths), with size limits against zip bombs. {@link #close()} deletes the folder.
+ * become paths), with size limits against zip bombs. {@link #close()} deletes the folder, and so
+ * does a shutdown hook if the scan is interrupted (Ctrl+C) before that.
  */
 public final class ExecutableArchive implements ArtifactResolver, AutoCloseable {
 
@@ -45,17 +46,44 @@ public final class ExecutableArchive implements ArtifactResolver, AutoCloseable 
     }
 
     private final Path archive;
-    private final Path folder;
+    private final TempFolder folder;
     private final Optional<Path> sbom;
     private final JarDirectory nestedJars;
     private final int nestedJarCount;
 
-    private ExecutableArchive(Path archive, Path folder, Optional<Path> sbom, int nestedJarCount) {
+    private ExecutableArchive(Path archive, TempFolder folder, Optional<Path> sbom, int nestedJarCount) {
         this.archive = archive;
         this.folder = folder;
         this.sbom = sbom;
-        this.nestedJars = new JarDirectory(folder.resolve("lib"));
+        this.nestedJars = new JarDirectory(folder.path().resolve("lib"));
         this.nestedJarCount = nestedJarCount;
+    }
+
+    /** A temporary folder that is deleted on close, or when the JVM shuts down before that. */
+    private static final class TempFolder implements AutoCloseable {
+
+        private final Path path;
+        private final Thread cleanup;
+
+        TempFolder(Path path) {
+            this.path = path;
+            this.cleanup = new Thread(() -> deleteQuietly(path), "vuln-triage-cleanup");
+            Runtime.getRuntime().addShutdownHook(cleanup);
+        }
+
+        Path path() {
+            return path;
+        }
+
+        @Override
+        public void close() {
+            try {
+                Runtime.getRuntime().removeShutdownHook(cleanup);
+            } catch (IllegalStateException e) {
+                // already shutting down: the hook deletes the folder
+            }
+            deleteQuietly(path);
+        }
     }
 
     public static ExecutableArchive open(Path archive) throws InputException {
@@ -66,14 +94,14 @@ public final class ExecutableArchive implements ArtifactResolver, AutoCloseable 
         if (!Files.isRegularFile(archive)) {
             throw new InputException("Jar not found: " + archive);
         }
-        Path folder;
+        TempFolder folder;
         try {
-            folder = Files.createTempDirectory("vuln-triage-");
+            folder = new TempFolder(Files.createTempDirectory("vuln-triage-"));
         } catch (IOException e) {
             throw new InputException("Cannot create a temporary folder: " + e.getMessage(), e);
         }
         try (JarFile jar = new JarFile(archive.toFile(), false)) {
-            Path lib = Files.createDirectories(folder.resolve("lib"));
+            Path lib = Files.createDirectories(folder.path().resolve("lib"));
             long total = 0;
             int count = 0;
             for (ZipEntry entry : jar.stream().toList()) {
@@ -100,16 +128,16 @@ public final class ExecutableArchive implements ArtifactResolver, AutoCloseable 
             Optional<Path> sbom = Optional.empty();
             Optional<String> sbomEntry = sbomEntry(jar);
             if (sbomEntry.isPresent()) {
-                Path target = folder.resolve("embedded-sbom.json");
+                Path target = folder.path().resolve("embedded-sbom.json");
                 copy(jar, jar.getEntry(sbomEntry.get()), target, limits.maxSbomBytes(), archive);
                 sbom = Optional.of(target);
             }
             return new ExecutableArchive(archive, folder, sbom, count);
         } catch (IOException e) {
-            deleteQuietly(folder);
+            folder.close();
             throw new InputException("Cannot read " + archive + ": " + e.getMessage(), e);
         } catch (InputException | RuntimeException e) {
-            deleteQuietly(folder);
+            folder.close();
             throw e;
         }
     }
@@ -135,7 +163,7 @@ public final class ExecutableArchive implements ArtifactResolver, AutoCloseable 
 
     @Override
     public void close() {
-        deleteQuietly(folder);
+        folder.close();
     }
 
     private static boolean isDirectChild(String name) {

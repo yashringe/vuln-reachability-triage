@@ -124,6 +124,15 @@ class ReportsTest {
     }
 
     @Test
+    void sarifLocationsAreUrisEvenForWindowsPaths() {
+        assertEquals("pom.xml", SarifReport.artifactUri("./pom.xml"));
+        assertEquals("examples/demo%20app/pom.xml", SarifReport.artifactUri("examples\\demo app\\pom.xml"));
+        assertEquals("services/k%C3%BCche/build.gradle.kts", SarifReport.artifactUri("services/k\u00fcche/build.gradle.kts"));
+        assertEquals("file:///C:/work/shop/pom.xml", SarifReport.artifactUri("C:\\work\\shop\\pom.xml"));
+        assertEquals("file:///home/dev/pom.xml", SarifReport.artifactUri("/home/dev/pom.xml"));
+    }
+
+    @Test
     void openVexMakesOnlyClaimsTheAnalysisSupports() throws Exception {
         JsonNode vex = MAPPER.readTree(new OpenVexReport(MAPPER, "1.3.0", "team-shop", null).render(report()));
         assertEquals("https://openvex.dev/ns/v0.2.0", vex.path("@context").asText());

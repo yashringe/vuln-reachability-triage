@@ -103,6 +103,19 @@ class CliArgumentsTest {
         assertUsage("scan", "--sbom", "b", "--classes", "c", "--llm", "openai", "--explain");
     }
 
+    @Test
+    void pathsMayStartWithTildeAndMustBeValid() throws Exception {
+        ScanOptions o = ((CliArguments.Scan) CliArguments.parse(new String[] {"scan", "--sbom", "~/app/bom.json",
+                "--classes", "c", "--maven-repo", "~\\repo", "--jars-dir", "~"}, HOME)).options();
+        assertEquals(HOME.resolve("app/bom.json"), o.sbom());
+        assertEquals(HOME.resolve("repo"), o.mavenRepository(), "PowerShell does not expand ~ for programs");
+        assertEquals(List.of(HOME), o.jarDirectories());
+        assertEquals(Path.of("~user/bom.json"), ((CliArguments.Scan) CliArguments.parse(new String[] {"scan", "--sbom",
+                "~user/bom.json", "--classes", "c"}, HOME)).options().sbom(), "only ~ alone means the home folder");
+        assertUsage("scan", "--sbom", "b\u0000x", "--classes", "c");
+        assertUsage("scan", "--sbom", "b", "--classes", "c", "--json", "out/r.json", "--sarif", "./out/r.json");
+    }
+
     static void assertUsage(String... args) {
         assertThrows(UsageException.class, () -> CliArguments.parse(args, HOME), String.join(" ", args));
     }

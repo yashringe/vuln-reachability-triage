@@ -15,6 +15,8 @@ import io.github.yashringe.reachability.domain.model.Verdict;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -37,8 +39,26 @@ public final class SarifReport implements ReportRenderer {
     public SarifReport(ObjectMapper mapper, String toolVersion, String manifestPath) {
         this.mapper = mapper.copy().enable(SerializationFeature.INDENT_OUTPUT);
         this.toolVersion = toolVersion;
-        this.manifestPath = manifestPath;
+        this.manifestPath = artifactUri(manifestPath);
         this.manifestLines = ManifestLines.read(Path.of(manifestPath));
+    }
+
+    /**
+     * SARIF wants a URI: forward slashes, no "./", spaces and non-ASCII characters percent-encoded.
+     * A Windows path such as {@code examples\app\pom.xml} would otherwise not match any file.
+     */
+    static String artifactUri(String manifestPath) {
+        String path = manifestPath.replace('\\', '/');
+        while (path.startsWith("./")) {
+            path = path.substring(2);
+        }
+        boolean drive = path.matches("[A-Za-z]:/.*");
+        try {
+            String encoded = new URI(null, null, drive ? "/" + path : path, null).toASCIIString();
+            return drive || path.startsWith("/") ? "file://" + encoded : encoded;
+        } catch (URISyntaxException e) {
+            return path;
+        }
     }
 
     @Override

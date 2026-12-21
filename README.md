@@ -79,7 +79,7 @@ java -jar vuln-triage.jar scan --sbom web/target/bom.json --classes web/target/c
 
 A dependency jar that cannot be found matters when the code calls into it: the call graph cannot see what the jar's code calls next. Then findings without a path are **unknown**, never "not reachable", and a warning names the missing jars ([ADR 7](docs/adr/0007-missing-jars-make-the-analysis-incomplete.md)).
 
-Exit codes: `0` passed, `1` the `--fail-on` policy failed, `2` invalid input, `3` lookup or analysis error. A failed OSV lookup, an SBOM without Maven dependencies, or vulnerable dependencies whose jars cannot be found are errors, never a clean report.
+Exit codes: `0` passed, `1` the `--fail-on` policy failed, `2` invalid input, `3` lookup or analysis error, or any other failure. A failed OSV lookup, an SBOM without Maven dependencies, or vulnerable dependencies whose jars cannot be found are errors, never a clean report.
 
 | Option | |
 |---|---|
