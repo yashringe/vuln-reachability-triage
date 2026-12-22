@@ -29,6 +29,13 @@ public interface CodeAnalyzer {
         /** False if some classes could not be read; a missing path then proves nothing. */
         boolean complete();
 
+        /**
+         * Classes (with dots) that the explored code calls or extends but that no class folder, jar
+         * or the JDK provides. Filled in while the call graph is explored. If a dependency jar is
+         * missing, these may be in it, and a missing path proves nothing.
+         */
+        Set<String> unresolvedTypes();
+
         List<String> warnings();
 
         int applicationClasses();

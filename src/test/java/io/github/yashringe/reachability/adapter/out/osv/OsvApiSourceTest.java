@@ -75,6 +75,7 @@ class OsvApiSourceTest {
         assertTrue(batches.get(0).body().contains("\"ecosystem\":\"Maven\""));
         assertEquals(3, batches.get(0).body().split("\"version\"").length - 1, "duplicates are queried once");
         assertTrue(batches.get(1).body().contains("\"page_token\":\"page2\""));
+        assertEquals("vuln-reachability-triage", batches.get(0).headers().get("user-agent"));
         assertEquals(1, server.requests().stream().filter(r -> r.path().equals("/v1/vulns/GHSA-jfh8-c2jp-5v3q")).count());
     }
 
@@ -112,7 +113,7 @@ class OsvApiSourceTest {
 
     @Test
     void onlyHttpsOrLocalhost() {
-        JsonHttp http = JsonHttp.create(MAPPER, Duration.ofSeconds(1), 100);
+        JsonHttp http = JsonHttp.create(MAPPER, Duration.ofSeconds(1), 100, "test");
         assertThrows(IllegalArgumentException.class, () -> new OsvApiSource(http, "http://api.osv.dev"));
         assertThrows(IllegalArgumentException.class, () -> new OsvApiSource(http, "https://user:pw@api.osv.dev"));
         new OsvApiSource(http, "https://api.osv.dev");

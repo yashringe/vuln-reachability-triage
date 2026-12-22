@@ -41,6 +41,14 @@ class OsvOfflineSourceTest {
     }
 
     @Test
+    void laterQueriesForOtherPackagesStillFindTheirRecords() throws Exception {
+        Path dir = SampleProject.create(temp).osvRecords();
+        OsvOfflineSource source = new OsvOfflineSource(dir, new ObjectMapper());
+        assertEquals(3, source.advisoriesFor(List.of(LIB)).get(LIB).size());
+        assertEquals(1, source.advisoriesFor(List.of(OTHER)).get(OTHER).size(), "only LIB was indexed at first");
+    }
+
+    @Test
     void readsTheZipExport() throws Exception {
         Path dir = SampleProject.create(temp).osvRecords();
         Path zip = temp.resolve("all.zip");

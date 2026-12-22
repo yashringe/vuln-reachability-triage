@@ -33,6 +33,9 @@ public record FailurePolicy(FailOn failOn, Severity minimumSeverity) {
     }
 
     public boolean fails(Finding finding) {
+        if (finding.accepted()) {
+            return false; // a valid, unexpired acceptance; it is still shown in every report
+        }
         // A finding without a known severity is not ignored by a severity threshold
         boolean severeEnough = finding.advisory().severity() == Severity.UNKNOWN
                 || finding.advisory().severity().atLeast(minimumSeverity);

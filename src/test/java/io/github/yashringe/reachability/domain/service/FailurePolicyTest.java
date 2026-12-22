@@ -51,6 +51,14 @@ class FailurePolicyTest {
     }
 
     @Test
+    void acceptedFindingsDoNotFailTheBuild() {
+        Finding reachable = f(Verdict.REACHABLE, Severity.CRITICAL).withAcceptance(new io.github.yashringe.reachability
+                .domain.model.AcceptedRisk(f(Verdict.REACHABLE, Severity.CRITICAL).advisory().id(), null, "r", null,
+                java.time.LocalDate.of(2027, 1, 1)));
+        assertFalse(new FailurePolicy(FailOn.UNKNOWN, Severity.LOW).fails(reachable));
+    }
+
+    @Test
     void neverNeverFails() {
         assertFalse(new FailurePolicy(FailOn.NEVER, Severity.LOW).fails(f(Verdict.REACHABLE, Severity.CRITICAL)));
     }

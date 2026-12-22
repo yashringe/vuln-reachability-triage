@@ -1,6 +1,7 @@
 package io.github.yashringe.reachability.domain.service;
 
 import io.github.yashringe.reachability.domain.model.Advisory;
+import io.github.yashringe.reachability.domain.model.Coordinates;
 import io.github.yashringe.reachability.domain.model.Dependency;
 import io.github.yashringe.reachability.domain.model.FixRecommendation;
 import io.github.yashringe.reachability.domain.model.Severity;
@@ -41,6 +42,14 @@ class FixPlannerTest {
         FixRecommendation r = FixPlanner.plan(List.of(finding(yaml,
                 advisory("GHSA-y", "org.yaml:snakeyaml", Severity.HIGH, 8.3, "0", "2.0"), Verdict.NOT_REACHABLE))).getFirst();
         assertTrue(r.instruction().startsWith("Pin org.yaml:snakeyaml to 2.0 in <dependencyManagement>"), r.instruction());
+
+        Dependency viaStarter = new Dependency(new Coordinates("org.yaml", "snakeyaml", "1.33"), false,
+                List.of(new Coordinates("org.springframework.boot", "spring-boot-starter", "3.1.0")));
+        String instruction = FixPlanner.plan(List.of(finding(viaStarter,
+                advisory("GHSA-y", "org.yaml:snakeyaml", Severity.HIGH, 8.3, "0", "2.0"), Verdict.UNKNOWN))).getFirst()
+                .instruction();
+        assertTrue(instruction.contains("via org.springframework.boot:spring-boot-starter:3.1.0), or upgrade "
+                + "org.springframework.boot:spring-boot-starter to a release that brings 2.0 or later."), instruction);
     }
 
     @Test

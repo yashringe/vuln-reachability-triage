@@ -86,6 +86,15 @@ public final class JsonReport implements ReportRenderer {
             for (MethodRef m : f.path()) {
                 path.add(m.display());
             }
+            if (f.accepted()) {
+                ObjectNode acceptance = node.putObject("acceptedRisk");
+                acceptance.put("reason", f.acceptance().reason()).put("expires", f.acceptance().expires().toString());
+                if (f.acceptance().reference() != null) {
+                    acceptance.put("reference", f.acceptance().reference());
+                }
+            } else {
+                node.putNull("acceptedRisk");
+            }
             if (f.fixVersion() == null) {
                 node.putNull("fixVersion");
             } else {
@@ -116,5 +125,6 @@ public final class JsonReport implements ReportRenderer {
     private static void dependency(ObjectNode node, Dependency d) {
         node.put("groupId", d.coordinates().groupId()).put("artifactId", d.coordinates().artifactId())
                 .put("version", d.coordinates().version()).put("direct", d.direct());
+        d.via().forEach(c -> node.withArray("via").add(c.display()));
     }
 }

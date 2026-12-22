@@ -63,6 +63,20 @@ class AsmCodeAnalyzerTest {
     }
 
     @Test
+    void constructorsWorkAsCatalogSymbols() throws Exception {
+        try (AnalyzedCode code = analyze(project.libraryJar)) {
+            Reachability r = Reachability.explore(code.callGraph(), 10_000);
+            var created = new io.github.yashringe.reachability.domain.model.VulnerableSymbol("lib.Substitutor", "<init>",
+                    io.github.yashringe.reachability.domain.model.VulnerableSymbol.Source.CATALOG);
+            assertTrue(r.shortestPathTo(created::matches).isPresent());
+            assertTrue(code.declaredIn(LIB).orElseThrow().declares("lib.Substitutor", "<init>"));
+            var neverCreated = new io.github.yashringe.reachability.domain.model.VulnerableSymbol("lib.Unused", "<init>",
+                    io.github.yashringe.reachability.domain.model.VulnerableSymbol.Source.CATALOG);
+            assertTrue(r.shortestPathTo(neverCreated::matches).isEmpty());
+        }
+    }
+
+    @Test
     void codeThatTheApplicationNeverCallsIsNotReachable() throws Exception {
         try (AnalyzedCode code = analyze(project.libraryJar)) {
             Reachability r = Reachability.explore(code.callGraph(), 10_000);
@@ -83,6 +97,40 @@ class AsmCodeAnalyzerTest {
             assertFalse(declared.declares("app.Main", "main"), "application classes are not part of a dependency");
             assertTrue(code.declaredIn(new Coordinates("g", "absent", "1")).isEmpty());
         }
+    }
+
+    @Test
+    void recordsCallsIntoClassesThatNoJarProvides() throws Exception {
+        try (AnalyzedCode code = analyze(project.libraryJar)) {
+            Reachability.explore(code.callGraph(), 10_000);
+            assertEquals(java.util.Set.of(), code.unresolvedTypes(), "JDK classes (System, List, Thread) are known");
+        }
+        SampleProject.Bridge bridge = project.bridge();
+        try (AnalyzedCode code = new AsmCodeAnalyzer().analyze(List.of(bridge.classes()), Map.of(LIB, project.libraryJar))) {
+            Reachability r = Reachability.explore(code.callGraph(), 10_000);
+            assertEquals(java.util.Set.of("other.Bridge"), code.unresolvedTypes());
+            assertTrue(path(r, "lib/Secret", "leak").isEmpty(), "the path through the missing jar is invisible");
+            assertTrue(code.complete(), "every class that was found could be read");
+        }
+        Coordinates other = new Coordinates("com.example", "other", "2.0");
+        try (AnalyzedCode code = new AsmCodeAnalyzer().analyze(List.of(bridge.classes()),
+                Map.of(LIB, project.libraryJar, other, bridge.jars().resolve("other-2.0.jar")))) {
+            Reachability r = Reachability.explore(code.callGraph(), 10_000);
+            assertEquals(java.util.Set.of(), code.unresolvedTypes());
+            assertEquals(List.of("app.UsesOther.go()", "other.Bridge.run()", "lib.Unused.danger()", "lib.Secret.leak()"),
+                    path(r, "lib/Secret", "leak").orElseThrow());
+        }
+    }
+
+    @Test
+    void jdkPackagesComeFromTheRuntime() {
+        assertTrue(JdkTypes.isJdk("java/lang/String"));
+        assertTrue(JdkTypes.isJdk("javax/net/ssl/SSLContext"));
+        assertTrue(JdkTypes.isJdk("sun/misc/Unsafe"));
+        assertTrue(JdkTypes.isJdk("[Ljava/lang/Object;"));
+        assertFalse(JdkTypes.isJdk("javax/servlet/http/HttpServlet"), "Servlet API comes from a jar");
+        assertFalse(JdkTypes.isJdk("org/yaml/snakeyaml/Yaml"));
+        assertFalse(JdkTypes.isJdk("NoPackage"));
     }
 
     @Test
@@ -113,16 +161,19 @@ class AsmCodeAnalyzerTest {
     }
 
     @Test
-    void rejectsMissingOrUnsupportedApplicationInput() throws Exception {
+    void rejectsMissingApplicationInput() {
         assertThrows(InputException.class,
                 () -> new AsmCodeAnalyzer().analyze(List.of(temp.resolve("missing")), Map.of()));
-        Path boot = temp.resolve("app.jar");
-        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(boot))) {
-            out.putNextEntry(new JarEntry("BOOT-INF/classes/"));
-            out.closeEntry();
+    }
+
+    @Test
+    void readsOnlyBootInfClassesOfASpringBootJar() throws Exception {
+        Path boot = project.springBootJar(temp.resolve("boot/app.jar"), false);
+        try (AnalyzedCode code = new AsmCodeAnalyzer().analyze(List.of(boot), Map.of(LIB, project.libraryJar))) {
+            assertEquals(6, code.applicationClasses(), "the launcher at the root is not application code");
+            Reachability r = Reachability.explore(code.callGraph(), 10_000);
+            assertEquals(3, path(r, "lib/DangerousLookup", "lookup").orElseThrow().size());
         }
-        InputException e = assertThrows(InputException.class, () -> new AsmCodeAnalyzer().analyze(List.of(boot), Map.of()));
-        assertTrue(e.getMessage().contains("Spring Boot"));
     }
 
     @Test

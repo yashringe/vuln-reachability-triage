@@ -11,7 +11,8 @@ Three verdicts, decided only by `TriagePolicy` (deterministic code):
 
 - REACHABLE: a call path from application code to a vulnerable method exists.
 - NOT_REACHABLE: only if every vulnerable method comes from the reviewed catalog, exists in this
-  version's jar, the analysis read every class and did not hit its limit, and the catalog entry
+  version's jar, the analysis read every class, did not hit its limit and did not call into a
+  missing jar ([ADR 7](0007-missing-jars-make-the-analysis-incomplete.md)), and the catalog entry
   says the vulnerability cannot be triggered without an ordinary call.
 - UNKNOWN: everything else. The default `--fail-on reachable` lets teams start with the
   certain cases; `--fail-on unknown` blocks everything that is not proven safe.

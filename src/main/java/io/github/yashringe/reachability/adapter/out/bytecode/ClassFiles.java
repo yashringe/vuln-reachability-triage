@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -53,11 +54,15 @@ final class ClassFiles {
             return result;
         }
         try (ZipFile zip = new ZipFile(root.toFile())) {
+            // In a Spring Boot jar or war only BOOT-INF/classes (WEB-INF/classes) is application code;
+            // the classes at the root are the Spring Boot launcher.
+            String prefix = classesFolder(zip).orElse("");
             var entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
-                if (!entry.isDirectory() && isClassEntry(entry.getName())) {
-                    result.add(new JarLocation(root, entry.getName()));
+                String name = entry.getName();
+                if (!entry.isDirectory() && name.startsWith(prefix) && isClassEntry(name.substring(prefix.length()))) {
+                    result.add(new JarLocation(root, name));
                     if (result.size() > limit) {
                         break; // the caller reports the limit
                     }
@@ -67,15 +72,12 @@ final class ClassFiles {
         return result;
     }
 
-    static boolean looksLikeSpringBootJar(Path jar) {
-        if (Files.isDirectory(jar)) {
-            return false;
-        }
-        try (ZipFile zip = new ZipFile(jar.toFile())) {
-            return zip.getEntry("BOOT-INF/classes/") != null || zip.getEntry("BOOT-INF/lib/") != null;
-        } catch (IOException e) {
-            return false;
-        }
+    /** {@code BOOT-INF/classes/} or {@code WEB-INF/classes/} if the jar is an executable archive. */
+    static Optional<String> classesFolder(ZipFile zip) {
+        return zip.stream().map(ZipEntry::getName)
+                .filter(name -> name.startsWith("BOOT-INF/classes/") || name.startsWith("WEB-INF/classes/"))
+                .findFirst()
+                .map(name -> name.substring(0, name.indexOf("/classes/") + "/classes/".length()));
     }
 
     static byte[] read(Location location, ZipFiles zips) throws IOException {

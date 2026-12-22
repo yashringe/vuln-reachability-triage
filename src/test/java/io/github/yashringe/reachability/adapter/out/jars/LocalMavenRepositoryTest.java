@@ -1,4 +1,4 @@
-package io.github.yashringe.reachability.adapter.out.maven;
+package io.github.yashringe.reachability.adapter.out.jars;
 
 import io.github.yashringe.reachability.domain.model.Coordinates;
 import org.junit.jupiter.api.Test;

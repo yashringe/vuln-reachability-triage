@@ -52,21 +52,29 @@ public final class JsonHttp {
     private final Duration timeout;
     private final long maxResponseBytes;
     private final Sleeper sleeper;
+    private final String userAgent;
 
     public JsonHttp(HttpClient client, ObjectMapper mapper, Duration timeout, long maxResponseBytes, Sleeper sleeper) {
+        this(client, mapper, timeout, maxResponseBytes, sleeper, "vuln-reachability-triage");
+    }
+
+    /** @param userAgent sent with every request, so API operators can tell this tool apart */
+    public JsonHttp(HttpClient client, ObjectMapper mapper, Duration timeout, long maxResponseBytes, Sleeper sleeper,
+                    String userAgent) {
         this.client = client;
         this.mapper = mapper;
         this.timeout = timeout;
         this.maxResponseBytes = maxResponseBytes;
         this.sleeper = sleeper;
+        this.userAgent = userAgent;
     }
 
-    public static JsonHttp create(ObjectMapper mapper, Duration timeout, long maxResponseBytes) {
+    public static JsonHttp create(ObjectMapper mapper, Duration timeout, long maxResponseBytes, String userAgent) {
         HttpClient client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
-        return new JsonHttp(client, mapper, timeout, maxResponseBytes, d -> Thread.sleep(d.toMillis()));
+        return new JsonHttp(client, mapper, timeout, maxResponseBytes, d -> Thread.sleep(d.toMillis()), userAgent);
     }
 
     /** Throws for URLs that would send data unencrypted to another machine. */
@@ -100,7 +108,8 @@ public final class JsonHttp {
     private JsonNode send(URI uri, Map<String, String> headers, byte[] body) throws IOException, InterruptedException {
         IOException last = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            HttpRequest.Builder request = HttpRequest.newBuilder(uri).timeout(timeout).header("Accept", "application/json");
+            HttpRequest.Builder request = HttpRequest.newBuilder(uri).timeout(timeout)
+                    .header("Accept", "application/json").header("User-Agent", userAgent);
             headers.forEach(request::header);
             if (body == null) {
                 request.GET();

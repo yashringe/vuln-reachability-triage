@@ -45,6 +45,11 @@ public final class MarkdownReport implements ReportRenderer {
         if (report.findings().isEmpty()) {
             md.append("No known vulnerabilities in the dependencies.\n\n");
         }
+        long accepted = report.findings().stream().filter(Finding::accepted).count();
+        if (accepted > 0) {
+            md.append(accepted == 1 ? "1 finding is" : accepted + " findings are")
+                    .append(" accepted as a known risk until a date; accepted findings do not fail the build.\n\n");
+        }
         if (!report.fixPlan().isEmpty()) {
             md.append("## Fix plan\n\n| Priority | Dependency | Change | Advisories |\n|---|---|---|---|\n");
             for (FixRecommendation r : report.fixPlan()) {
@@ -90,6 +95,10 @@ public final class MarkdownReport implements ReportRenderer {
             md.append(" (CVSS ").append(String.format(Locale.ROOT, "%.1f", a.score())).append(')');
         }
         md.append(" · ").append(f.dependency().direct() ? "direct" : "transitive").append(" dependency");
+        if (!f.dependency().via().isEmpty()) {
+            md.append(" via ").append(String.join(" → ", f.dependency().via().stream()
+                    .map(c -> "`" + code(c.display()) + "`").toList()));
+        }
         if (f.fixVersion() != null) {
             md.append(" · fixed in ").append(text(f.fixVersion()));
         }
@@ -117,6 +126,9 @@ public final class MarkdownReport implements ReportRenderer {
         }
         if (!f.catalogNote().isBlank()) {
             md.append("\n").append(text(f.catalogNote())).append('\n');
+        }
+        if (f.accepted()) {
+            md.append("\n**Accepted risk**, ").append(text(f.acceptance().describe())).append(" — does not fail the build.\n");
         }
         if (f.explanation() != null) {
             md.append("\n_Model's explanation (check before acting):_ ").append(text(f.explanation())).append('\n');

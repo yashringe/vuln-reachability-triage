@@ -9,6 +9,7 @@ import io.github.yashringe.reachability.application.port.DependencyReader;
 import io.github.yashringe.reachability.application.port.InputException;
 import io.github.yashringe.reachability.application.port.SymbolAdvisor;
 import io.github.yashringe.reachability.application.port.SymbolCatalog;
+import io.github.yashringe.reachability.domain.model.AcceptedRisk;
 import io.github.yashringe.reachability.domain.model.Advisory;
 import io.github.yashringe.reachability.domain.model.CatalogEntry;
 import io.github.yashringe.reachability.domain.model.Coordinates;
@@ -114,6 +115,82 @@ class TriageServiceTest {
     }
 
     @Test
+    void onlyTheVulnerableMethodsPresentInThisVersionAreSearched() throws Exception {
+        advisories.put(LIB.coordinates(), List.of(advisory("GHSA-n", "com.example:lib", Severity.HIGH, 8.0, "0", "2")));
+        catalog.add(new CatalogEntry(List.of("GHSA-n"), "com.example:lib", List.of(
+                new VulnerableSymbol("lib.Quiet", "hum", VulnerableSymbol.Source.CATALOG),
+                new VulnerableSymbol("lib.AddedLater", "run", VulnerableSymbol.Source.CATALOG)), true, ""));
+        TriageReport report = service(TriageSettings.defaults(), null).triage(request());
+        Finding f = report.findings().getFirst();
+        assertEquals(Verdict.NOT_REACHABLE, f.verdict(), "a method this version does not have cannot run");
+        assertEquals(List.of(new VulnerableSymbol("lib.Quiet", "hum", VulnerableSymbol.Source.CATALOG)), f.symbols());
+        assertTrue(report.warnings().stream().anyMatch(w -> w.contains("lib.AddedLater.run") && w.contains("not in")),
+                report.warnings().toString());
+    }
+
+    @Test
+    void acceptedRisksMarkFindingsUntilTheyExpire() throws Exception {
+        advisories.put(LIB.coordinates(), List.of(
+                advisory("GHSA-r", "com.example:lib", Severity.HIGH, 8.0, "0", "1.2"),
+                advisory("GHSA-x", "com.example:lib", Severity.HIGH, 8.0, "0", "1.2")));
+        catalog.add(entry("GHSA-r", "lib.Danger", "run", true));
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 11, 14);
+        List<AcceptedRisk> risks = List.of(
+                new AcceptedRisk("GHSA-r", "com.example:lib", "behind the VPN", "EXC-1", today),
+                new AcceptedRisk("GHSA-x", null, "old", null, today.minusDays(1)),
+                new AcceptedRisk("CVE-2000-0001", null, "long gone", null, today.plusDays(30)));
+        TriageReport report = service(TriageSettings.defaults(), null)
+                .triage(new TriageRequest(Path.of("bom.json"), List.of(Path.of("classes")), risks));
+        Finding reachable = report.findings().stream().filter(f -> f.advisory().id().equals("GHSA-r")).findFirst().orElseThrow();
+        assertTrue(reachable.accepted(), "valid on its last day");
+        assertEquals("EXC-1", reachable.acceptance().reference());
+        assertFalse(report.findings().stream().filter(f -> f.advisory().id().equals("GHSA-x")).findFirst().orElseThrow()
+                .accepted(), "expired yesterday");
+        assertTrue(report.warnings().stream().anyMatch(w -> w.contains("expired on 2026-11-13")), report.warnings().toString());
+        assertTrue(report.warnings().stream().anyMatch(w -> w.contains("CVE-2000-0001") && w.contains("matches no finding")));
+        assertTrue(report.warnings().stream().anyMatch(w -> w.endsWith(" in com.example:lib:1.0 ends today (2026-11-14); "
+                + "fix the finding or renew the acceptance.")), report.warnings().toString());
+    }
+
+    @Test
+    void acceptancesThatEndSoonAreAnnouncedTwoWeeksAhead() throws Exception {
+        advisories.put(LIB.coordinates(), List.of(advisory("GHSA-r", "com.example:lib", Severity.HIGH, 8.0, "0", "1.2")));
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 11, 14);
+        for (int days : new int[] {1, 14, 15}) {
+            TriageReport report = service(TriageSettings.defaults(), null).triage(new TriageRequest(Path.of("bom.json"),
+                    List.of(Path.of("classes")), List.of(new AcceptedRisk("GHSA-r", null, "r", null, today.plusDays(days)))));
+            assertTrue(report.findings().getFirst().accepted());
+            List<String> notices = report.warnings().stream().filter(w -> w.contains(" ends ")).toList();
+            switch (days) {
+                case 1 -> assertTrue(notices.getFirst().contains("ends tomorrow (2026-11-15)"), notices.toString());
+                case 14 -> assertTrue(notices.getFirst().contains("ends in 14 days (2026-11-28)"), notices.toString());
+                default -> assertTrue(notices.isEmpty(), notices.toString());
+            }
+        }
+    }
+
+    @Test
+    void unusableInputIsAnErrorNotACleanReport() {
+        dependencies = List.of();
+        InputException empty = assertThrows(InputException.class,
+                () -> service(TriageSettings.defaults(), null).triage(request()));
+        assertTrue(empty.getMessage().contains("no Maven dependencies"));
+
+        dependencies = List.of(LIB, OTHER);
+        jars = Set.of();
+        advisories.put(LIB.coordinates(), List.of(advisory("GHSA-r", "com.example:lib", Severity.HIGH, 8.0, "0", "1.2")));
+        InputException noJars = assertThrows(InputException.class,
+                () -> service(TriageSettings.defaults(), null).triage(request()));
+        assertTrue(noJars.getMessage().contains("None of the 2 dependency jars were found"), noJars.getMessage());
+    }
+
+    @Test
+    void missingJarsDoNotMatterWithoutAdvisories() throws Exception {
+        jars = Set.of();
+        assertTrue(service(TriageSettings.defaults(), null).triage(request()).findings().isEmpty());
+    }
+
+    @Test
     void aMissingJarGivesUnknownAndAWarning() throws Exception {
         jars = Set.of(LIB.coordinates());
         advisories.put(OTHER.coordinates(), List.of(advisory("GHSA-o", "com.example:other", Severity.LOW, 3.0, "0", "2.1")));
@@ -121,6 +198,31 @@ class TriageServiceTest {
         assertEquals(Verdict.UNKNOWN, report.findings().getFirst().verdict());
         assertTrue(report.warnings().stream().anyMatch(w -> w.contains("Jar not found for vulnerable dependency")));
         assertEquals(1, report.statistics().jarsMissing());
+    }
+
+    @Test
+    void callsIntoUnknownClassesWithAMissingJarMeanNoPathProvesNothing() throws Exception {
+        advisories.put(LIB.coordinates(), List.of(advisory("GHSA-n", "com.example:lib", Severity.HIGH, 8.0, "0", "2")));
+        catalog.add(entry("GHSA-n", "lib.Quiet", "hum", true));
+        analyzer.unresolved = Set.of("com.example.common.Config", "com.example.common.Loader", "a.B", "c.D");
+
+        TriageReport allJars = service(TriageSettings.defaults(), null).triage(request());
+        assertEquals(Verdict.NOT_REACHABLE, allJars.findings().getFirst().verdict(),
+                "with every jar present, unknown classes are not on the class path and cannot run");
+
+        jars = Set.of(LIB.coordinates());
+        TriageReport report = service(TriageSettings.defaults(), null).triage(request());
+        Finding f = report.findings().getFirst();
+        assertEquals(Verdict.UNKNOWN, f.verdict());
+        assertTrue(f.reason().contains("incomplete"), f.reason());
+        assertFalse(report.statistics().analysisComplete());
+        assertTrue(report.warnings().stream().anyMatch(w -> w.contains("(a.B, c.D, com.example.common.Config and 1 more)")
+                && w.contains("1 dependency jar is missing (com.example:other:2.0)") && w.contains("--jars-dir")),
+                report.warnings().toString());
+
+        analyzer.unresolved = Set.of();
+        assertEquals(Verdict.NOT_REACHABLE, service(TriageSettings.defaults(), null).triage(request())
+                .findings().getFirst().verdict(), "a missing jar that the explored code never calls does not matter");
     }
 
     @Test
@@ -252,6 +354,7 @@ class TriageServiceTest {
         boolean complete = true;
         boolean closed;
         int applicationClasses = 3;
+        Set<String> unresolved = Set.of();
 
         @Override
         public AnalyzedCode analyze(List<Path> roots, Map<Coordinates, Path> dependencyJars) {
@@ -284,6 +387,11 @@ class TriageServiceTest {
                 @Override
                 public boolean complete() {
                     return complete;
+                }
+
+                @Override
+                public Set<String> unresolvedTypes() {
+                    return unresolved;
                 }
 
                 @Override

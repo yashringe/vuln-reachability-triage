@@ -26,7 +26,9 @@ class ReportsTest {
 
     static final ObjectMapper MAPPER = new ObjectMapper();
     static final Dependency LOG4J = dependency("org.apache.logging.log4j:log4j-core:2.14.1", true);
-    static final Dependency TEXT = dependency("org.apache.commons:commons-text:1.9", false);
+    static final Dependency TEXT = new Dependency(new io.github.yashringe.reachability.domain.model.Coordinates(
+            "org.apache.commons", "commons-text", "1.9"), false, List.of(
+            new io.github.yashringe.reachability.domain.model.Coordinates("com.example", "templating", "2.1")));
 
     static TriageReport report() {
         Advisory log4shell = new Advisory("GHSA-jfh8-c2jp-5v3q", List.of("CVE-2021-44228"),
@@ -80,6 +82,84 @@ class ReportsTest {
         assertTrue(json.path("findings").path(1).path("modelExplanation").isNull());
         assertEquals("2.15.0", json.path("fixPlan").path(0).path("targetVersion").asText());
         assertFalse(json.path("statistics").path("analysisComplete").isMissingNode());
+    }
+
+    @Test
+    void reportsShowWhichDependencyPullsInATransitiveOne() throws Exception {
+        String md = new MarkdownReport("1.0.0").render(report());
+        assertTrue(md.contains("transitive dependency via `com.example:templating:2.1`"), md);
+        JsonNode json = MAPPER.readTree(new JsonReport(MAPPER, "1.0.0").render(report()));
+        assertEquals("com.example:templating:2.1", json.path("findings").path(1).path("dependency").path("via").path(0).asText());
+    }
+
+    @Test
+    void sarifPointsAtTheLineThatDeclaresTheDependency(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp)
+            throws Exception {
+        java.nio.file.Path pom = java.nio.file.Files.writeString(temp.resolve("pom.xml"), """
+                <project>
+                  <dependencies>
+                    <dependency>
+                      <groupId>com.example</groupId>
+                      <artifactId>templating</artifactId>
+                    </dependency>
+                    <dependency>
+                      <groupId>org.apache.logging.log4j</groupId>
+                      <artifactId>log4j-core</artifactId>
+                    </dependency>
+                  </dependencies>
+                </project>
+                """);
+        JsonNode results = MAPPER.readTree(new SarifReport(MAPPER, "1.0.0", pom.toString()).render(report()))
+                .path("runs").path(0).path("results");
+        assertEquals(9, region(results.path(0)), "log4j-core is declared on line 9");
+        assertEquals(5, region(results.path(1)), "commons-text comes in through templating, line 5");
+        java.nio.file.Path gradle = java.nio.file.Files.writeString(temp.resolve("build.gradle.kts"),
+                "dependencies {\n    implementation(\"org.apache.logging.log4j:log4j-core:2.14.1\")\n}\n");
+        assertEquals(2, region(MAPPER.readTree(new SarifReport(MAPPER, "1.0.0", gradle.toString()).render(report()))
+                .path("runs").path(0).path("results").path(0)));
+    }
+
+    static int region(JsonNode result) {
+        return result.path("locations").path(0).path("physicalLocation").path("region").path("startLine").asInt();
+    }
+
+    @Test
+    void sarifLocationsAreUrisEvenForWindowsPaths() {
+        assertEquals("pom.xml", SarifReport.artifactUri("./pom.xml"));
+        assertEquals("examples/demo%20app/pom.xml", SarifReport.artifactUri("examples\\demo app\\pom.xml"));
+        assertEquals("services/k%C3%BCche/build.gradle.kts", SarifReport.artifactUri("services/k\u00fcche/build.gradle.kts"));
+        assertEquals("file:///C:/work/shop/pom.xml", SarifReport.artifactUri("C:\\work\\shop\\pom.xml"));
+        assertEquals("file:///home/dev/pom.xml", SarifReport.artifactUri("/home/dev/pom.xml"));
+    }
+
+    @Test
+    void openVexMakesOnlyClaimsTheAnalysisSupports() throws Exception {
+        JsonNode vex = MAPPER.readTree(new OpenVexReport(MAPPER, "1.3.0", "team-shop", null).render(report()));
+        assertEquals("https://openvex.dev/ns/v0.2.0", vex.path("@context").asText());
+        assertTrue(vex.path("@id").asText().startsWith("urn:uuid:"));
+        assertEquals("team-shop", vex.path("author").asText());
+        assertEquals("2026-11-14T12:00:00Z", vex.path("timestamp").asText());
+        JsonNode affected = vex.path("statements").path(0);
+        assertEquals("CVE-2021-44228", affected.path("vulnerability").path("name").asText());
+        assertEquals("GHSA-jfh8-c2jp-5v3q", affected.path("vulnerability").path("aliases").path(0).asText());
+        assertEquals("pkg:maven/com.example/shop@1.0.0", affected.path("products").path(0).path("@id").asText());
+        assertEquals("pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+                affected.path("products").path(0).path("subcomponents").path(0).path("@id").asText());
+        assertEquals("affected", affected.path("status").asText());
+        assertTrue(affected.path("action_statement").asText().startsWith("Upgrade org.apache.logging.log4j:log4j-core"));
+        JsonNode notAffected = vex.path("statements").path(1);
+        assertEquals("not_affected", notAffected.path("status").asText());
+        assertEquals("vulnerable_code_not_in_execute_path", notAffected.path("justification").asText());
+        assertTrue(notAffected.path("impact_statement").asText().contains("No call path"));
+        assertEquals("pkg:custom/shop", MAPPER.readTree(new OpenVexReport(MAPPER, "1.3.0", "a", "pkg:custom/shop")
+                .render(report())).path("statements").path(0).path("products").path(0).path("@id").asText());
+    }
+
+    @Test
+    void purlsAreEncoded() {
+        assertEquals("pkg:maven/g/a@1.0%2Bbuild", OpenVexReport.purl(new io.github.yashringe.reachability.domain.model
+                .Coordinates("g", "a", "1.0+build")));
+        assertEquals("pkg:generic/my%20app", OpenVexReport.product("my app"));
     }
 
     @Test

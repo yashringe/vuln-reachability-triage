@@ -22,9 +22,14 @@ public record FixRecommendation(Dependency dependency, String targetVersion, Lis
         if (targetVersion == null) {
             return "No single release fixes all advisories for " + c.packageName() + "; check the advisories.";
         }
-        return dependency.direct()
-                ? "Upgrade " + c.packageName() + " from " + c.version() + " to " + targetVersion + "."
-                : "Pin " + c.packageName() + " to " + targetVersion + " in <dependencyManagement> "
-                        + "(it comes in transitively at " + c.version() + ").";
+        if (dependency.direct()) {
+            return "Upgrade " + c.packageName() + " from " + c.version() + " to " + targetVersion + ".";
+        }
+        String pin = "Pin " + c.packageName() + " to " + targetVersion + " in <dependencyManagement> "
+                + "(it comes in transitively at " + c.version();
+        return dependency.declaredAs()
+                .map(parent -> pin + " via " + parent.display() + "), or upgrade " + parent.packageName()
+                        + " to a release that brings " + targetVersion + " or later.")
+                .orElse(pin + ").");
     }
 }

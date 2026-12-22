@@ -14,6 +14,9 @@ import io.github.yashringe.reachability.domain.model.Verdict;
 
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -30,12 +33,32 @@ public final class SarifReport implements ReportRenderer {
     private final ObjectMapper mapper;
     private final String toolVersion;
     private final String manifestPath;
+    private final ManifestLines manifestLines;
 
     /** @param manifestPath file the results point at, relative to the repository root, e.g. "pom.xml" */
     public SarifReport(ObjectMapper mapper, String toolVersion, String manifestPath) {
         this.mapper = mapper.copy().enable(SerializationFeature.INDENT_OUTPUT);
         this.toolVersion = toolVersion;
-        this.manifestPath = manifestPath;
+        this.manifestPath = artifactUri(manifestPath);
+        this.manifestLines = ManifestLines.read(Path.of(manifestPath));
+    }
+
+    /**
+     * SARIF wants a URI: forward slashes, no "./", spaces and non-ASCII characters percent-encoded.
+     * A Windows path such as {@code examples\app\pom.xml} would otherwise not match any file.
+     */
+    static String artifactUri(String manifestPath) {
+        String path = manifestPath.replace('\\', '/');
+        while (path.startsWith("./")) {
+            path = path.substring(2);
+        }
+        boolean drive = path.matches("[A-Za-z]:/.*");
+        try {
+            String encoded = new URI(null, null, drive ? "/" + path : path, null).toASCIIString();
+            return drive || path.startsWith("/") ? "file://" + encoded : encoded;
+        } catch (URISyntaxException e) {
+            return path;
+        }
     }
 
     @Override
@@ -69,9 +92,14 @@ public final class SarifReport implements ReportRenderer {
             result.putObject("message").put("text", message(f));
             ObjectNode location = result.putArray("locations").addObject().putObject("physicalLocation");
             location.putObject("artifactLocation").put("uri", manifestPath);
-            location.putObject("region").put("startLine", 1);
+            location.putObject("region").put("startLine", manifestLines.lineOf(f.dependency()));
             result.putObject("partialFingerprints").put("dependencyAdvisory/v1",
                     sha256(f.dependency().coordinates().packageName() + "|" + a.id()));
+            if (f.accepted()) {
+                // SARIF's own way to say "known and accepted", so viewers can hide it
+                result.putArray("suppressions").addObject().put("kind", "external").put("status", "accepted")
+                        .put("justification", f.acceptance().describe());
+            }
             ObjectNode properties = result.putObject("properties");
             properties.put("verdict", f.verdict().name().toLowerCase(Locale.ROOT));
             properties.put("dependency", f.dependency().coordinates().display());

@@ -1,4 +1,4 @@
-package io.github.yashringe.reachability.adapter.out.maven;
+package io.github.yashringe.reachability.adapter.out.jars;
 
 import io.github.yashringe.reachability.application.port.ArtifactResolver;
 import io.github.yashringe.reachability.domain.model.Coordinates;
@@ -27,6 +27,11 @@ public final class LocalMavenRepository implements ArtifactResolver {
             return Optional.empty(); // defence in depth: Coordinates already rejects ".."
         }
         return Files.isRegularFile(jar) ? Optional.of(jar) : Optional.empty();
+    }
+
+    @Override
+    public String description() {
+        return "Maven repository " + root;
     }
 
     public Path root() {

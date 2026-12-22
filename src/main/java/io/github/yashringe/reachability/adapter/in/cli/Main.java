@@ -1,7 +1,6 @@
 package io.github.yashringe.reachability.adapter.in.cli;
 
 import io.github.yashringe.reachability.application.model.TriageReport;
-import io.github.yashringe.reachability.application.model.TriageRequest;
 import io.github.yashringe.reachability.application.port.AdvisorySource;
 import io.github.yashringe.reachability.application.port.InputException;
 import io.github.yashringe.reachability.application.port.ReportRenderer;
@@ -10,6 +9,8 @@ import io.github.yashringe.reachability.config.ScanOptions;
 import io.github.yashringe.reachability.domain.model.Finding;
 import io.github.yashringe.reachability.domain.model.Verdict;
 
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -32,10 +33,29 @@ public final class Main {
     }
 
     public static void main(String[] args) {
-        System.exit(run(args, System.out, System.err, System.getenv(), Clock.systemUTC()));
+        // Reports contain non-ASCII characters (arrows, names); without this a POSIX locale turns them into "?"
+        PrintStream out = new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
+        PrintStream err = new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8);
+        System.exit(run(args, out, err, System.getenv(), Clock.systemUTC()));
     }
 
+    /**
+     * Runs the command. Never throws: an unexpected failure exits with {@link #ERROR}, not with the
+     * JVM's 1, which would read as "the policy failed".
+     */
     public static int run(String[] args, PrintStream out, PrintStream err, Map<String, String> env, Clock clock) {
+        try {
+            return dispatch(args, out, err, env, clock);
+        } catch (OutOfMemoryError e) {
+            err.println("error: out of memory. Give the JVM more (java -Xmx4g -jar ...) or lower --max-methods.");
+            return ERROR;
+        } catch (RuntimeException e) {
+            err.println("error: unexpected failure: " + e);
+            return ERROR;
+        }
+    }
+
+    private static int dispatch(String[] args, PrintStream out, PrintStream err, Map<String, String> env, Clock clock) {
         CliArguments.Command command;
         try {
             command = CliArguments.parse(args, Path.of(System.getProperty("user.home")));
@@ -59,11 +79,22 @@ public final class Main {
 
     private static int scan(ScanOptions options, PrintStream out, PrintStream err, Map<String, String> env,
                             Clock clock) {
-        TriageReport report;
         Bootstrap.Wiring wiring;
         try {
             wiring = Bootstrap.create(options, env, clock, version());
-            report = wiring.service().triage(new TriageRequest(options.sbom(), options.classes()));
+        } catch (InputException | IllegalArgumentException e) {
+            err.println("error: " + e.getMessage());
+            return INVALID_INPUT;
+        }
+        try (wiring) {
+            return scan(options, wiring, out, err);
+        }
+    }
+
+    private static int scan(ScanOptions options, Bootstrap.Wiring wiring, PrintStream out, PrintStream err) {
+        TriageReport report;
+        try {
+            report = wiring.service().triage(wiring.request());
         } catch (InputException | IllegalArgumentException e) {
             err.println("error: " + e.getMessage());
             return INVALID_INPUT;
@@ -89,10 +120,11 @@ public final class Main {
             return ERROR;
         }
 
+        long accepted = report.findings().stream().filter(Finding::accepted).count();
         err.printf(Locale.ROOT, "vuln-triage: %d advisories in %d of %d dependencies: %d reachable, %d unknown, "
-                        + "%d not reachable.%n", report.findings().size(), report.statistics().vulnerableDependencies(),
+                        + "%d not reachable%s.%n", report.findings().size(), report.statistics().vulnerableDependencies(),
                 report.statistics().dependencies(), report.count(Verdict.REACHABLE), report.count(Verdict.UNKNOWN),
-                report.count(Verdict.NOT_REACHABLE));
+                report.count(Verdict.NOT_REACHABLE), accepted == 0 ? "" : " (" + accepted + " accepted)");
         List<Finding> failing = options.failurePolicy().failing(report.findings());
         if (!failing.isEmpty()) {
             err.printf(Locale.ROOT, "vuln-triage: failed: %d finding(s) match --fail-on %s --min-severity %s%n",

@@ -9,4 +9,9 @@ import java.util.Optional;
 public interface ArtifactResolver {
 
     Optional<Path> jarFor(Coordinates coordinates);
+
+    /** Where this resolver looks, for error messages, e.g. "Maven repository /home/dev/.m2/repository". */
+    default String description() {
+        return getClass().getSimpleName();
+    }
 }
