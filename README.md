@@ -94,6 +94,13 @@ Exit codes: `0` passed, `1` the `--fail-on` policy failed, `2` invalid input, `3
 | `--llm anthropic --suggest-symbols --explain` | let a model propose vulnerable methods and explain reachable findings. Keys only from `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`; `--llm openai --llm-url http://localhost:11434/v1 --llm-model qwen2.5:7b` works with Ollama |
 | `--max-methods N` | exploration limit (default 500 000); hitting it turns "not reachable" into "unknown" |
 
+Or without installing Java, with the container image. Mount the project and run as your own user, so the reports written to the folder belong to you:
+
+```bash
+docker run --rm -v "$PWD:/work" --user "$(id -u):$(id -g)" ghcr.io/yashringe/vuln-reachability-triage:1.3 \
+  scan --jar target/shop.jar --markdown triage.md
+```
+
 ### GitHub Action
 
 ```yaml
@@ -103,7 +110,7 @@ permissions:
 steps:
   - uses: actions/checkout@v4
   - run: mvn -B package
-  - uses: yashringe/vuln-reachability-triage@v1.3.0
+  - uses: yashringe/vuln-reachability-triage@v1.3.1
     with:
       jar: target/shop.jar            # or: sbom: target/bom.json + classes: target/classes
       fail-on: reachable
@@ -116,7 +123,7 @@ steps:
 
 The action downloads the release jar, checks its SHA-256 and its signed build provenance ([how to check it yourself](SECURITY.md#verifying-a-release)), and adds the Markdown report to the job summary. Reachable findings show up as errors in code scanning, unknown ones as warnings, not reachable ones as notes, and accepted ones as suppressed.
 
-- Pinning by commit, as GitHub's hardening guide recommends, works too: `uses: yashringe/vuln-reachability-triage@<commit SHA of v1.3.0> # v1.3.0`.
+- Pinning by commit, as GitHub's hardening guide recommends, works too: `uses: yashringe/vuln-reachability-triage@<commit SHA of v1.3.1> # v1.3.1`.
 - It runs on Linux, macOS and Windows runners. If the job has no Java 21 or newer, the action installs Temurin 21, which then stays the job's Java; run it after your build steps.
 - Inputs: `sbom`, `classes`, `jar`, `fail-on`, `min-severity`, `markdown`, `sarif`, `openvex`, `args`, `version`, `verify-attestation`; output `exit-code`.
 
