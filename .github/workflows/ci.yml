@@ -41,6 +41,21 @@ jobs:
           name: vuln-triage-jar
           path: target/vuln-triage.jar
 
+  # The release pushes this image; building it on every change finds Dockerfile problems (and
+  # base image updates from Dependabot that break the build) before a release does
+  image:
+    name: Build the container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: docker build (not pushed)
+        run: |
+          docker build --provenance=false --build-arg VERSION=ci -t vuln-triage:ci .
+          docker run --rm vuln-triage:ci --version
+
   demo:
     name: Triage the vulnerable demo app
     needs: build
