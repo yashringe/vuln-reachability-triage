@@ -114,7 +114,11 @@ steps:
     with: { sarif_file: triage.sarif }
 ```
 
-The action downloads the release jar, checks its SHA-256 and adds the Markdown report to the job summary. Reachable findings show up as errors in code scanning, unknown ones as warnings, not reachable ones as notes, and accepted ones as suppressed.
+The action downloads the release jar, checks its SHA-256 and its signed build provenance ([how to check it yourself](SECURITY.md#verifying-a-release)), and adds the Markdown report to the job summary. Reachable findings show up as errors in code scanning, unknown ones as warnings, not reachable ones as notes, and accepted ones as suppressed.
+
+- Pinning by commit, as GitHub's hardening guide recommends, works too: `uses: yashringe/vuln-reachability-triage@<commit SHA of v1.3.0> # v1.3.0`.
+- It runs on Linux, macOS and Windows runners. If the job has no Java 21 or newer, the action installs Temurin 21, which then stays the job's Java; run it after your build steps.
+- Inputs: `sbom`, `classes`, `jar`, `fail-on`, `min-severity`, `markdown`, `sarif`, `openvex`, `args`, `version`, `verify-attestation`; output `exit-code`.
 
 ### Accepted risks
 

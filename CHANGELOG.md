@@ -19,8 +19,10 @@ tag from the section with the same version.
   acceptance that ends within two weeks gets a warning before the build starts failing.
 - Catalog: five Log4j 1.x CVEs and six SnakeYAML parser denial-of-service CVEs, and
   [docs/catalog.md](docs/catalog.md) on writing and reviewing entries.
-- Release workflow (jar, SHA-256 and SBOM on GitHub Releases, image on GHCR) and a composite
-  GitHub Action (`uses: yashringe/vuln-reachability-triage@v1.3.0`).
+- Release workflow (jar, SHA-256, signed build provenance and SBOM on GitHub Releases, image on GHCR)
+  and a composite GitHub Action (`uses: yashringe/vuln-reachability-triage@v1.3.0`). The action checks
+  the jar's SHA-256 and provenance, works when pinned to a commit SHA, runs on Linux, macOS and
+  Windows runners, and only installs Java when the job has no Java 21 or newer.
 
 ### Fixed
 - **A vulnerable method reached only through a missing dependency jar could be reported as "not

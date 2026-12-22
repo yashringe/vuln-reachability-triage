@@ -2,6 +2,7 @@ name: Release
 
 # Push a tag like v1.3.0 (the pom must have the same version). Publishes:
 # - a GitHub release with vuln-triage.jar, its SHA-256 and the tool's own SBOM (used by action.yml)
+# - a signed build provenance attestation for the jar (checked by action.yml)
 # - the container image ghcr.io/<owner>/vuln-reachability-triage:<version>
 on:
   push:
@@ -15,8 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write   # create the release
-      packages: write   # push the image
+      contents: write      # create the release
+      packages: write      # push the image
+      id-token: write      # sign the build provenance (Sigstore)
+      attestations: write  # store it with the repository
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +41,12 @@ jobs:
 
       - name: Build and test
         run: mvn -B -ntp verify org.cyclonedx:cyclonedx-maven-plugin:makeBom
+
+      # Lets anyone check that the jar was built here: gh attestation verify vuln-triage.jar --repo <owner>/<repo>
+      - name: Build provenance for the jar
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: target/vuln-triage.jar
 
       - name: Release notes from CHANGELOG.md
         run: |

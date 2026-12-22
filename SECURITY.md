@@ -34,5 +34,20 @@ OpenVEX statements are claims made in the author's name. The tool writes `not_af
 findings that passed the strict "not reachable" rules (reviewed catalog entry, complete analysis),
 never for unknown ones.
 
-The GitHub Action verifies the SHA-256 of the downloaded release jar and passes its inputs to the
-scripts through environment variables, so input values cannot inject shell commands.
+The GitHub Action verifies the SHA-256 of the downloaded release jar and its signed build
+provenance, and passes its inputs to the scripts through environment variables, so input values
+cannot inject shell commands. It can be pinned to a commit SHA; it then uses the release tagged
+at that commit.
+
+## Verifying a release
+
+Every release jar has a SHA-256 file and a build provenance attestation, signed through Sigstore
+by the release workflow:
+
+```bash
+sha256sum --check vuln-triage.jar.sha256
+gh attestation verify vuln-triage.jar --repo yashringe/vuln-reachability-triage
+```
+
+The second command fails for a jar that was not built by this repository's workflow, even if
+the SHA-256 file was replaced along with it.

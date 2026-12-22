@@ -54,6 +54,12 @@ inputs:
     description: Use this local vuln-triage.jar instead of downloading a release (for testing the action)
     required: false
     default: ""
+  verify-attestation:
+    description: >-
+      Also check the release jar's build provenance with "gh attestation verify" (proves it was built
+      by this repository's release workflow). Needs access to GitHub's and Sigstore's servers.
+    required: false
+    default: "true"
 
 outputs:
   exit-code:
@@ -63,7 +69,22 @@ outputs:
 runs:
   using: composite
   steps:
+    # setup-java changes JAVA_HOME for the rest of the job, so it only runs if Java 21+ is missing
+    - name: Look for Java 21 or newer
+      id: java
+      shell: bash
+      run: |
+        # awk reads to the end: exiting early could kill tr with SIGPIPE, which pipefail turns into a failure
+        major=$( { java -XshowSettings:properties -version 2>&1 || true; } | tr -d '\r' \
+          | awk -F'= ' '/java.specification.version/ && !found { print $2; found = 1 }')
+        if [ -n "$major" ] && [ "${major%%.*}" -ge 21 ] 2>/dev/null; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "found=false" >> "$GITHUB_OUTPUT"
+        fi
+
     - uses: actions/setup-java@v4
+      if: steps.java.outputs.found != 'true'
       with:
         distribution: temurin
         java-version: 21
@@ -75,16 +96,34 @@ runs:
         GH_TOKEN: ${{ github.token }}
         VERSION: ${{ inputs.version != '' && inputs.version || github.action_ref }}
         TOOL_JAR: ${{ inputs.tool-jar }}
+        VERIFY_ATTESTATION: ${{ inputs.verify-attestation }}
       run: |
         set -euo pipefail
+        repo=yashringe/vuln-reachability-triage
         if [ -n "$TOOL_JAR" ]; then
           cp "$TOOL_JAR" "$RUNNER_TEMP/vuln-triage.jar"
-        elif [ -n "$VERSION" ]; then
-          gh release download "$VERSION" --repo yashringe/vuln-reachability-triage \
-            --pattern 'vuln-triage.jar' --pattern 'vuln-triage.jar.sha256' --dir "$RUNNER_TEMP" --clobber
-          (cd "$RUNNER_TEMP" && sha256sum --check vuln-triage.jar.sha256)
+          exit 0
+        fi
+        if [[ "$VERSION" =~ ^[0-9a-f]{40}$ ]]; then
+          # Pinned to a commit (recommended): use the release tag that points at it
+          VERSION=$(git ls-remote --tags "https://github.com/$repo.git" | awk -v sha="$VERSION" '
+            !found && $1 == sha && $2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+(\^\{\})?$/ {
+              sub(/^refs\/tags\//, "", $2); sub(/\^\{\}$/, "", $2); print $2; found = 1 }')
+        fi
+        if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::Use the action at a release, by tag (@v1.3.0) or by that tag's commit SHA, or set 'version: v1.3.0'."
+          exit 2
+        fi
+        gh release download "$VERSION" --repo "$repo" \
+          --pattern 'vuln-triage.jar' --pattern 'vuln-triage.jar.sha256' --dir "$RUNNER_TEMP" --clobber
+        cd "$RUNNER_TEMP"
+        if command -v sha256sum > /dev/null; then
+          sha256sum --check vuln-triage.jar.sha256
         else
-          echo "::error::Set 'version' (a release tag) or 'tool-jar'."; exit 2
+          shasum -a 256 --check vuln-triage.jar.sha256   # macOS
+        fi
+        if [ "$VERIFY_ATTESTATION" = "true" ]; then
+          gh attestation verify vuln-triage.jar --repo "$repo"
         fi
 
     - name: Scan
@@ -101,7 +140,8 @@ runs:
         OPENVEX: ${{ inputs.openvex }}
         EXTRA_ARGS: ${{ inputs.args }}
       run: |
-        set -uo pipefail
+        set -uo pipefail   # not -e (GitHub passes it): the report must reach the summary when the scan fails
+        set +e
         args=(scan --fail-on "$FAIL_ON" --min-severity "$MIN_SEVERITY" --markdown "$MARKDOWN")
         [ -n "$SBOM" ] && args+=(--sbom "$SBOM")
         [ -n "$CLASSES" ] && args+=(--classes "$CLASSES")
@@ -109,8 +149,17 @@ runs:
         [ -n "$SARIF" ] && args+=(--sarif "$SARIF")
         [ -n "$OPENVEX" ] && args+=(--openvex "$OPENVEX")
         read -r -a extra <<< "$EXTRA_ARGS"
-        java -jar "$RUNNER_TEMP/vuln-triage.jar" "${args[@]}" "${extra[@]}"
-        code=$?
+        # ${extra[@]+...}: an empty array is an "unbound variable" for bash 3.2 (macOS) under set -u
+        code=0
+        java -jar "$RUNNER_TEMP/vuln-triage.jar" "${args[@]}" ${extra[@]+"${extra[@]}"} || code=$?
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
-        if [ -f "$MARKDOWN" ]; then cat "$MARKDOWN" >> "$GITHUB_STEP_SUMMARY"; fi
+        if [ -f "$MARKDOWN" ]; then
+          # A job summary larger than 1 MiB is dropped entirely
+          if [ "$(wc -c < "$MARKDOWN" | tr -d ' ')" -gt 1000000 ]; then
+            head -c 1000000 "$MARKDOWN" >> "$GITHUB_STEP_SUMMARY"
+            printf '\n\n*Report shortened; the full report is in %s.*\n' "$MARKDOWN" >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat "$MARKDOWN" >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi
         exit "$code"
