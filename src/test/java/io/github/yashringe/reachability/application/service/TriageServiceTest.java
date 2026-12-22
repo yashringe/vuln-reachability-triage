@@ -148,6 +148,25 @@ class TriageServiceTest {
                 .accepted(), "expired yesterday");
         assertTrue(report.warnings().stream().anyMatch(w -> w.contains("expired on 2026-11-13")), report.warnings().toString());
         assertTrue(report.warnings().stream().anyMatch(w -> w.contains("CVE-2000-0001") && w.contains("matches no finding")));
+        assertTrue(report.warnings().stream().anyMatch(w -> w.endsWith(" in com.example:lib:1.0 ends today (2026-11-14); "
+                + "fix the finding or renew the acceptance.")), report.warnings().toString());
+    }
+
+    @Test
+    void acceptancesThatEndSoonAreAnnouncedTwoWeeksAhead() throws Exception {
+        advisories.put(LIB.coordinates(), List.of(advisory("GHSA-r", "com.example:lib", Severity.HIGH, 8.0, "0", "1.2")));
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 11, 14);
+        for (int days : new int[] {1, 14, 15}) {
+            TriageReport report = service(TriageSettings.defaults(), null).triage(new TriageRequest(Path.of("bom.json"),
+                    List.of(Path.of("classes")), List.of(new AcceptedRisk("GHSA-r", null, "r", null, today.plusDays(days)))));
+            assertTrue(report.findings().getFirst().accepted());
+            List<String> notices = report.warnings().stream().filter(w -> w.contains(" ends ")).toList();
+            switch (days) {
+                case 1 -> assertTrue(notices.getFirst().contains("ends tomorrow (2026-11-15)"), notices.toString());
+                case 14 -> assertTrue(notices.getFirst().contains("ends in 14 days (2026-11-28)"), notices.toString());
+                default -> assertTrue(notices.isEmpty(), notices.toString());
+            }
+        }
     }
 
     @Test

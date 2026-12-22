@@ -31,6 +31,11 @@ public record AcceptedRisk(String advisoryId, String packageName, String reason,
         return today.isAfter(expires);
     }
 
+    /** Days of validity left: 0 on the last day, negative once expired. */
+    public long daysLeft(LocalDate today) {
+        return java.time.temporal.ChronoUnit.DAYS.between(today, expires);
+    }
+
     /** e.g. "accepted until 2027-03-31 (EXC-42): only used by the batch import". */
     public String describe() {
         return "accepted until " + expires + (reference == null || reference.isBlank() ? "" : " (" + reference + ")")

@@ -15,7 +15,8 @@ tag from the section with the same version.
   SARIF results point at the line of the build file that declares it.
 - `--openvex`: OpenVEX 0.2.0 statements (`not_affected` only for "not reachable").
 - `--accepted`: accepted risks with reason, reference and end date. They stay in the reports
-  (SARIF suppressions) but do not fail the build; expired and unused entries are reported.
+  (SARIF suppressions) but do not fail the build; expired and unused entries are reported, and an
+  acceptance that ends within two weeks gets a warning before the build starts failing.
 - Catalog: five Log4j 1.x CVEs and six SnakeYAML parser denial-of-service CVEs, and
   [docs/catalog.md](docs/catalog.md) on writing and reviewing entries.
 - Release workflow (jar, SHA-256 and SBOM on GitHub Releases, image on GHCR) and a composite

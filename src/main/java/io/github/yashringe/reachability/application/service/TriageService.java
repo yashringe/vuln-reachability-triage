@@ -56,6 +56,9 @@ import java.util.function.Predicate;
  */
 public final class TriageService {
 
+    /** An acceptance that ends within this many days gets a warning, before the build starts failing. */
+    static final int ACCEPTANCE_NOTICE_DAYS = 14;
+
     private static final Comparator<Finding> ORDER = Comparator
             .comparing(Finding::verdict)
             .thenComparing((Finding f) -> f.advisory().severity(), Comparator.reverseOrder())
@@ -239,7 +242,10 @@ public final class TriageService {
                 decision.reason(), entry.map(CatalogEntry::note).orElse(""), null, fix);
     }
 
-    /** Marks findings covered by an unexpired acceptance; expired and unused acceptances become warnings. */
+    /**
+     * Marks findings covered by an unexpired acceptance. Expired, unused and soon ending acceptances
+     * become warnings.
+     */
     private List<Finding> applyAcceptedRisks(List<Finding> findings, List<AcceptedRisk> risks, List<String> warnings) {
         LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
         List<Finding> result = new ArrayList<>(findings.size());
@@ -257,6 +263,13 @@ public final class TriageService {
                             + "; the finding counts again.");
                 } else if (!marked.accepted()) {
                     marked = finding.withAcceptance(risk);
+                    long days = risk.daysLeft(today);
+                    if (days <= ACCEPTANCE_NOTICE_DAYS) {
+                        warnings.add("The acceptance of " + finding.advisory().displayId() + " in "
+                                + finding.dependency().coordinates().display() + " ends "
+                                + (days == 0 ? "today" : days == 1 ? "tomorrow" : "in " + days + " days")
+                                + " (" + risk.expires() + "); fix the finding or renew the acceptance.");
+                    }
                 }
             }
             result.add(marked);

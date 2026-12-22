@@ -124,7 +124,7 @@ The action downloads the release jar, checks its SHA-256 and adds the Markdown r
    "reason": "Only parses YAML from our own config repository", "reference": "EXC-2026-014"}]}
 ```
 
-Every entry needs a reason and an end date. After the date the finding counts again, and entries that no longer match anything are reported so the file stays clean. The format is small on purpose, so exceptions approved in a risk register can be exported to it.
+Every entry needs a reason and an end date. Two weeks before the date the report warns, after it the finding counts again, and entries that no longer match anything are reported so the file stays clean. The format is small on purpose, so exceptions approved in a risk register can be exported to it.
 
 ### OpenVEX
 
