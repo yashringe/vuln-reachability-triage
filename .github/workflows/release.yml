@@ -57,6 +57,7 @@ jobs:
           ' CHANGELOG.md > release-notes.md
           test -s release-notes.md || { echo "CHANGELOG.md has no section for $VERSION"; exit 1; }
 
+      # Safe to re-run: if an earlier attempt already created the release, its files are replaced
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,15 +65,25 @@ jobs:
           cd target
           sha256sum vuln-triage.jar > vuln-triage.jar.sha256
           cp bom.json vuln-triage.cdx.json
-          gh release create "$GITHUB_REF_NAME" vuln-triage.jar vuln-triage.jar.sha256 vuln-triage.cdx.json \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file ../release-notes.md
+          files=(vuln-triage.jar vuln-triage.jar.sha256 vuln-triage.cdx.json)
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file ../release-notes.md
+          fi
 
+      # --provenance=false: one plain image manifest. With Docker's default attestation manifest the
+      # push sends an image index as well, which ghcr.io refused for the new package (v1.3.0). The
+      # jar's provenance is signed above; the image is built from the same tagged commit.
       - name: Container image
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build --build-arg VERSION="$VERSION" -t "$image:$VERSION" -t "$image:${VERSION%.*}" .
-          docker push "$image:$VERSION"
-          docker push "$image:${VERSION%.*}"
+          docker build --provenance=false --build-arg VERSION="$VERSION" \
+            -t "$image:$VERSION" -t "$image:${VERSION%.*}" -t "$image:latest" .
+          for tag in "$VERSION" "${VERSION%.*}" latest; do
+            docker push "$image:$tag"
+          done

@@ -21,10 +21,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # Moving to another Java release is a decision, not a routine update (the tag suffix
-    # carries the Java version, e.g. maven:3.9-eclipse-temurin-21)
+    # Moving to another Java release is a decision, not a routine update. eclipse-temurin:21-jre
+    # carries the Java version as the version; maven:3.9-eclipse-temurin-21 carries it in the tag
+    # suffix, which update types cannot filter, so the build image is not updated by Dependabot
+    # at all (its tag is a moving tag and gets Maven and JDK patches on every build anyway).
     ignore:
       - dependency-name: eclipse-temurin
         update-types: ["version-update:semver-major"]
       - dependency-name: maven
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]

@@ -3,6 +3,20 @@
 Versions follow [Semantic Versioning](https://semver.org). The release workflow takes the notes for a
 tag from the section with the same version.
 
+## [1.3.1] - 2026-12-22
+
+### Fixed
+- The 1.3.0 release published the jar but not the container image: ghcr.io refused the image index
+  that Docker adds for its default attestation manifest. The image is now pushed as a single
+  manifest, also tagged `latest`, and the release workflow can be re-run after a failure (an
+  existing release gets its files replaced instead of failing).
+- Dependabot proposed a Java 26 build image (`maven:3.9-eclipse-temurin-26`); the Java version
+  in that tag's suffix is now really ignored.
+
+### Changed
+- CI builds the container image on every change and runs `--version` in it, so a broken Dockerfile
+  or base image shows up in the pull request, not in a release.
+
 ## [1.3.0] - 2026-12-22
 
 ### Added
