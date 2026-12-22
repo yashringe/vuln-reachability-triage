@@ -101,7 +101,7 @@ public final class ExecutableArchive implements ArtifactResolver, AutoCloseable 
             throw new InputException("Cannot create a temporary folder: " + e.getMessage(), e);
         }
         try (JarFile jar = new JarFile(archive.toFile(), false)) {
-            Path lib = Files.createDirectories(folder.path().resolve("lib"));
+            Path lib = Files.createDirectories(folder.path().resolve("lib")).toAbsolutePath().normalize();
             long total = 0;
             int count = 0;
             for (ZipEntry entry : jar.stream().toList()) {
@@ -113,12 +113,7 @@ public final class ExecutableArchive implements ArtifactResolver, AutoCloseable 
                     throw new InputException(archive.getFileName() + " has more than " + limits.maxNestedJars()
                             + " nested jars");
                 }
-                String baseName = name.substring(name.lastIndexOf('/') + 1);
-                // The original file name is kept for matching (artifactId-version.jar), made safe for a path
-                Path target = lib.resolve(UNSAFE.matcher(baseName).replaceAll("_"));
-                if (Files.exists(target)) {
-                    target = lib.resolve(count + "-" + target.getFileName());
-                }
+                Path target = nestedJarTarget(lib, name, count);
                 total += copy(jar, entry, target, limits.maxNestedJarBytes(), archive);
                 if (total > limits.maxTotalBytes()) {
                     throw new InputException("The nested jars of " + archive.getFileName() + " are larger than "
@@ -164,6 +159,27 @@ public final class ExecutableArchive implements ArtifactResolver, AutoCloseable 
     @Override
     public void close() {
         folder.close();
+    }
+
+    /**
+     * Where a nested jar is copied: directly in {@code lib}, under its file name (kept for matching
+     * {@code artifactId-version.jar}) with every character other than letters, digits, '.', '_' and
+     * '-' replaced, so no separator or drive survives. Zip Slip protection.
+     *
+     * @param lib an absolute, normalised folder
+     * @throws InputException if the result would not be a direct child of {@code lib}; unreachable with
+     *                        the replacement above, kept as the explicit containment check
+     */
+    static Path nestedJarTarget(Path lib, String entryName, int index) throws InputException {
+        String safeName = UNSAFE.matcher(entryName.substring(entryName.lastIndexOf('/') + 1)).replaceAll("_");
+        Path target = lib.resolve(safeName).normalize();
+        if (Files.exists(target)) {
+            target = lib.resolve(index + "-" + safeName).normalize(); // two entries with the same file name
+        }
+        if (!target.startsWith(lib) || !lib.equals(target.getParent())) {
+            throw new InputException("Unsafe nested jar name in the archive: " + entryName);
+        }
+        return target;
     }
 
     private static boolean isDirectChild(String name) {

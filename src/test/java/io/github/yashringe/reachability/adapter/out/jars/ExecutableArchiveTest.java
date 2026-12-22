@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -43,6 +44,21 @@ class ExecutableArchiveTest {
         ExecutableArchive again = ExecutableArchive.open(jar);
         again.close();
         again.close(); // closing twice is harmless (the shutdown hook is already gone)
+    }
+
+    @Test
+    void nestedJarNamesNeverLeaveTheTemporaryFolder() throws Exception {
+        Path lib = Files.createDirectories(temp.resolve("lib")).toAbsolutePath().normalize();
+        for (String name : List.of("BOOT-INF/lib/..\\..\\evil.jar", "BOOT-INF/lib/C:\\Windows\\evil.jar",
+                "BOOT-INF/lib/..jar", "BOOT-INF/lib/.jar", "BOOT-INF/lib/\u2025\u2025\u2215evil.jar",
+                "BOOT-INF/lib/snakeyaml-1.33.jar")) {
+            Path target = ExecutableArchive.nestedJarTarget(lib, name, 1);
+            assertEquals(lib, target.getParent(), name + " -> " + target);
+        }
+        assertEquals(lib.resolve("snakeyaml-1.33.jar"), ExecutableArchive.nestedJarTarget(lib, "BOOT-INF/lib/snakeyaml-1.33.jar", 1));
+        Files.writeString(lib.resolve("a.jar"), "first");
+        assertEquals(lib.resolve("7-a.jar"), ExecutableArchive.nestedJarTarget(lib, "WEB-INF/lib/a.jar", 7),
+                "a second jar with the same name gets its own file");
     }
 
     @Test
