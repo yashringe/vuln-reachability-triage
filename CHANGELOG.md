@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org). The release workflow takes the notes for a
 tag from the section with the same version.
 
-## [1.3.0] - 2026-12-08
+## [1.3.0] - 2026-12-22
 
 ### Added
 - `--jar`: scan a Spring Boot executable jar or war as shipped. Application classes come from
